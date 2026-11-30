@@ -430,31 +430,18 @@ fn letter_to_lamp(ch: char) -> Option<usize> {
     }
 }
 
-fn num_to_words(n: u16) -> String {
+fn num_to_word_list(n: u16) -> Vec<&'static str> {
     const ONES: [&str; 20] = [
         "ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE",
         "TEN", "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN", "SIXTEEN", "SEVENTEEN", "EIGHTEEN", "NINETEEN",
     ];
     const TENS: [&str; 6] = ["", "", "TWENTY", "THIRTY", "FORTY", "FIFTY"];
     if n < 20 {
-        ONES[n as usize].to_string()
+        vec![ONES[n as usize]]
     } else {
         let t = (n / 10) as usize;
         let o = (n % 10) as usize;
-        if o == 0 { TENS[t].to_string() } else { format!("{}{}", TENS[t], ONES[o]) }
-    }
-}
-
-fn spell_word(frame: &mut Frame, word: &str, phase_t: f64, phase_len: f64, col: Rgb) {
-    let letters: Vec<usize> = word.chars().filter_map(letter_to_lamp).collect();
-    if letters.is_empty() || phase_t < 0.0 || phase_t >= phase_len { return; }
-    let slot = phase_len / letters.len() as f64;
-    let idx = (phase_t / slot) as usize;
-    if let Some(&lamp) = letters.get(idx) {
-        let in_slot = (phase_t % slot) / slot;
-        if in_slot < 0.82 {
-            frame.cells[lamp] = col;
-        }
+        if o == 0 { vec![TENS[t]] } else { vec![TENS[t], ONES[o]] }
     }
 }
 
@@ -478,21 +465,50 @@ impl Effect for WordClockEffect {
             }
         }
 
-        // Hour -> blank -> Minute -> blank -> AM/PM -> blank
+        // Words: Hour -> Minute (1 or 2 words) -> AM/PM, one word at a time with long fade
         let h12 = match st.wHour % 12 { 0 => 12, x => x };
-        let hour_word = num_to_words(h12);
-        let min_word = if st.wMinute == 0 { "OCLOCK".to_string() }
-            else if st.wMinute < 10 { format!("OH{}", num_to_words(st.wMinute)) }
-            else { num_to_words(st.wMinute) };
-        let ampm = if st.wHour < 12 { "AM" } else { "PM" };
+        let mut words: Vec<(&str, Rgb)> = Vec::new();
+        for w in num_to_word_list(h12) {
+            words.push((w, Rgb::new(0, 220, 255)));
+        }
+        if st.wMinute == 0 {
+            words.push(("OCLOCK", Rgb::new(255, 200, 40)));
+        } else if st.wMinute < 10 {
+            words.push(("OH", Rgb::new(255, 200, 40)));
+            for w in num_to_word_list(st.wMinute) {
+                words.push((w, Rgb::new(255, 200, 40)));
+            }
+        } else {
+            for w in num_to_word_list(st.wMinute) {
+                words.push((w, Rgb::new(255, 200, 40)));
+            }
+        }
+        words.push((if st.wHour < 12 { "AM" } else { "PM" }, Rgb::new(255, 60, 160)));
 
-        let cyc = ctx.real_time % 8.0;
-        if cyc < 2.2 {
-            spell_word(frame, &hour_word, cyc, 2.2, Rgb::new(0, 220, 255));
-        } else if (2.6..5.4).contains(&cyc) {
-            spell_word(frame, &min_word, cyc - 2.6, 2.8, Rgb::new(255, 200, 40));
-        } else if (5.8..7.2).contains(&cyc) {
-            spell_word(frame, ampm, cyc - 5.8, 1.4, Rgb::new(255, 60, 160));
+        const WORD_SLOT: f64 = 2.4;
+        let total = words.len() as f64 * WORD_SLOT + 0.8;
+        let cyc = ctx.real_time % total;
+        let idx = (cyc / WORD_SLOT) as usize;
+        if let Some(&(word, col)) = words.get(idx) {
+            let t = cyc - idx as f64 * WORD_SLOT;
+            // Smooth fade-in (0..0.18s), hold (0.18..0.90s), long fade-out (0.90..2.25s), brief dark (2.25..2.40s)
+            let bright = if t < 0.18 {
+                t / 0.18
+            } else if t < 0.90 {
+                1.0
+            } else if t < 2.25 {
+                1.0 - (t - 0.90) / 1.35
+            } else {
+                0.0
+            };
+            if bright > 0.01 {
+                let c = col.scale(bright);
+                for ch in word.chars() {
+                    if let Some(lamp) = letter_to_lamp(ch) {
+                        frame.cells[lamp] = Rgb::max(frame.cells[lamp], c);
+                    }
+                }
+            }
         }
     }
 }

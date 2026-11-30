@@ -401,6 +401,11 @@ fn set_autostart(enabled: bool) -> Result<bool, String> {
 }
 
 #[tauri::command]
+fn push_key_press(vk_code: u32) {
+    input_hook::push_vk(vk_code);
+}
+
+#[tauri::command]
 fn probe_keyboards() -> hardware::ProbeReport {
     hardware::scan_and_probe_keyboards()
 }
@@ -671,6 +676,7 @@ pub fn run() {
             install_update,
             probe_keyboards,
             test_probe_flash,
+            push_key_press,
             get_autostart,
             set_autostart,
             set_hardware,

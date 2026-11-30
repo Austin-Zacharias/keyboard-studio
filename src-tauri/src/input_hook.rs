@@ -1,8 +1,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
+use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
@@ -22,6 +22,7 @@ pub enum HookAction {
 struct HookState {
     presses: Vec<usize>,
     actions: Vec<HookAction>,
+    last_seen: [Option<Instant>; 84],
 }
 
 static HOOK_STATE: OnceLock<Arc<Mutex<HookState>>> = OnceLock::new();
@@ -156,6 +157,7 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
                         }
                     } else if let Some(lamp) = vk_to_lamp(vk) {
                         st.presses.push(lamp);
+                        if lamp < 84 { st.last_seen[lamp] = Some(Instant::now()); }
                     }
                 }
             }
@@ -164,15 +166,33 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
     CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
 }
 
+pub fn push_vk(vk: u32) {
+    if let Some(lamp) = vk_to_lamp(vk) {
+        if let Some(state_lock) = HOOK_STATE.get() {
+            if let Ok(mut st) = state_lock.lock() {
+                let now = Instant::now();
+                let recent = lamp < 84
+                    && st.last_seen[lamp]
+                        .map(|t| now.duration_since(t) < Duration::from_millis(60))
+                        .unwrap_or(false);
+                if !recent {
+                    st.presses.push(lamp);
+                    if lamp < 84 { st.last_seen[lamp] = Some(now); }
+                }
+            }
+        }
+    }
+}
+
 pub fn start_global_hook() {
     HOOK_STATE.get_or_init(|| {
         let state = Arc::new(Mutex::new(HookState {
             presses: Vec::new(),
             actions: Vec::new(),
+            last_seen: [None; 84],
         }));
         thread::spawn(|| unsafe {
-            let hmod = GetModuleHandleW(std::ptr::null());
-            let _hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_keyboard_proc), hmod, 0);
+            let _hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(ll_keyboard_proc), std::ptr::null_mut(), 0);
             let mut msg: MSG = std::mem::zeroed();
             while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
                 TranslateMessage(&msg);

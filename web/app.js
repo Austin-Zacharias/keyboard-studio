@@ -217,6 +217,11 @@ async function initApp() {
   setupUpdater();
   setupProbeModal();
   setupAutostart();
+  window.addEventListener("keydown", (e) => {
+    if (!e.repeat && window.__TAURI__ && e.keyCode) {
+      window.__TAURI__.core.invoke("push_key_press", { vkCode: e.keyCode }).catch(() => {});
+    }
+  });
   setInterval(tickGalleryThumbnails, 100);
 }
 
