@@ -214,24 +214,22 @@ pub fn all_metadata() -> Vec<EffectMeta> {
         "static", "breathing", "wave-rainbow", "neon", "siren",
         // Basic (3)
         "gradient", "custom", "animation",
-        // Animated (7)
-        "snake", "radar", "spotlight", "heartbeat", "aurora-classic", "matrix-rain", "snow",
-        // Ambient (8)
-        "amb-candle", "amb-tide", "amb-clouds", "amb-sunset", "amb-fireflies", "amb-breath-wave", "amb-zen", "amb-moonlight", "amb-lava-blobs",
-        // Patterns (14)
-        "pat-plasma", "pat-kaleido", "pat-spiral", "pat-tunnel", "pat-checker", "pat-stripes", "pat-moire", "pat-cells", "pat-chevrons", "pat-diamonds", "pat-interference", "pat-dissolve", "pat-turn-gradient", "pat-ribbons",
-        // Nature (10)
-        "nat-ocean", "nat-sunrise", "nat-forest", "nat-waterfall", "nat-lava-flow", "nat-leaves", "nat-bubbles", "nat-coral", "nat-frost", "nat-meadow",
+        // Ambient (10)
+        "amb-candle", "amb-tide", "amb-clouds", "amb-sunset", "amb-fireflies", "amb-breath-wave", "amb-zen", "amb-moonlight", "amb-lava-blobs", "heartbeat",
+        // Patterns (15)
+        "spotlight", "pat-plasma", "pat-kaleido", "pat-spiral", "pat-tunnel", "pat-checker", "pat-stripes", "pat-moire", "pat-cells", "pat-chevrons", "pat-diamonds", "pat-interference", "pat-dissolve", "pat-turn-gradient", "pat-ribbons",
+        // Nature (12)
+        "aurora-classic", "snow", "nat-ocean", "nat-sunrise", "nat-forest", "nat-waterfall", "nat-lava-flow", "nat-leaves", "nat-bubbles", "nat-coral", "nat-frost", "nat-meadow",
         // Space (10)
         "spc-warp", "spc-galaxy", "spc-nebula", "spc-shooting-stars", "spc-orbits", "spc-blackhole", "spc-pulsar", "spc-eclipse", "spc-constellations", "spc-solar",
         // Retro (8)
-        "ret-life", "ret-blocks", "ret-ball", "ret-paddle", "ret-snake-hunt", "ret-sort", "ret-loading", "ret-8bit",
-        // Sci-fi (10)
-        "sci-circuit", "sci-scan-beam", "sci-hologram", "sci-data-stream", "sci-hud-rings", "sci-glitch", "sci-reactor", "sci-dna", "sci-terminal", "sci-charging",
+        "snake", "ret-life", "ret-blocks", "ret-ball", "ret-paddle", "ret-snake-hunt", "ret-sort", "ret-8bit",
+        // Sci-fi (12)
+        "radar", "matrix-rain", "sci-circuit", "sci-scan-beam", "sci-hologram", "sci-data-stream", "sci-hud-rings", "sci-glitch", "sci-reactor", "sci-dna", "sci-terminal", "sci-charging",
         // Celebrations (6)
         "cel-fireworks", "cel-festive", "cel-diyas", "cel-holi", "cel-candycane", "cel-hearts",
-        // Handy (6)
-        "hnd-clock", "hnd-gaming", "hnd-typing-guide", "hnd-focus", "hnd-shortcuts", "hnd-nightlight",
+        // Handy (7)
+        "ret-loading", "hnd-clock", "hnd-gaming", "hnd-typing-guide", "hnd-focus", "hnd-shortcuts", "hnd-nightlight",
         // Music (14)
         "mus-spectrum", "mus-bass-pulse", "mus-vu", "mus-mirror", "mus-spectrogram", "mus-beat-rings", "mus-fire", "mus-bass-wave", "mus-treble", "mus-disco", "mus-aurora", "mus-mood", "mus-row-eq", "mus-circ-spec",
         // Typing (12)

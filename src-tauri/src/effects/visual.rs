@@ -17,7 +17,7 @@ impl MatrixRain {
     }
 }
 impl Effect for MatrixRain {
-    fn meta(&self) -> EffectMeta { EffectMeta { id: "matrix-rain", name: "Matrix Rain", category: "Animated", uses_audio: false, uses_keys: false, works_as_overlay: false } }
+    fn meta(&self) -> EffectMeta { EffectMeta { id: "matrix-rain", name: "Matrix Rain", category: "Sci-fi", uses_audio: false, uses_keys: false, works_as_overlay: false } }
     fn reset(&mut self) { *self = Self::new(); }
     fn render(&mut self, frame: &mut Frame, ctx: &mut EffectContext) {
         let dt = ctx.dt.clamp(0.0, 0.1) * ctx.settings.speed;
@@ -38,7 +38,7 @@ impl Effect for MatrixRain {
 
 struct SnowEffect { flakes: Vec<(f64, f64, f64)>, spawn: f64 }
 impl Effect for SnowEffect {
-    fn meta(&self) -> EffectMeta { EffectMeta { id: "snow", name: "Snowfall", category: "Animated", uses_audio: false, uses_keys: false, works_as_overlay: false } }
+    fn meta(&self) -> EffectMeta { EffectMeta { id: "snow", name: "Snowfall", category: "Nature", uses_audio: false, uses_keys: false, works_as_overlay: false } }
     fn reset(&mut self) { self.flakes.clear(); self.spawn = 0.0; }
     fn render(&mut self, frame: &mut Frame, ctx: &mut EffectContext) {
         let dt = ctx.dt.clamp(0.0, 0.1) * ctx.settings.speed;
@@ -533,7 +533,7 @@ pub fn create_visual(id: &str) -> Option<Box<dyn Effect>> {
             Rgb::max(red, blue)
         }),
         "neon" => shader("neon", "Neon Cycle", "Common", |_, _, _, ctx| Rgb::from_hsv(ctx.time * 45.0, 1.0, 1.0)),
-        "snake" => shader("snake", "Snake", "Animated", |c, _, _, ctx| {
+        "snake" => shader("snake", "Snake", "Retro", |c, _, _, ctx| {
             let r = key_row(c); let col = key_col(c);
             let idx = (r * 16 + if r % 2 == 0 { col } else { 15 - col }) as f64;
             let head = (ctx.time * 14.0).rem_euclid(84.0);
@@ -541,23 +541,23 @@ pub fn create_visual(id: &str) -> Option<Box<dyn Effect>> {
             if behind > 12.0 { ctx.secondary(0.5).scale(0.04) }
             else { let lvl = 1.0 - behind / 12.0; ctx.primary(1.0 - behind / 84.0).scale(lvl * lvl) }
         }),
-        "radar" => shader("radar", "Radar Sweep", "Animated", |_, x, y, ctx| {
+        "radar" => shader("radar", "Radar Sweep", "Sci-fi", |_, x, y, ctx| {
             let beam = (ctx.time * std::f64::consts::PI).rem_euclid(2.0 * std::f64::consts::PI);
             let angle = (y - HEIGHT_PITCH / 2.0).atan2(x - WIDTH_PITCH / 2.0);
             let lvl = (-(beam - angle).rem_euclid(2.0 * std::f64::consts::PI) * 2.2).exp();
             Rgb::max(ctx.primary(angle / (2.0 * std::f64::consts::PI) + 0.5).scale(lvl), ctx.settings.color2.scale(0.04))
         }),
-        "spotlight" => shader("spotlight", "Spotlight", "Animated", |c, _, _, ctx| {
+        "spotlight" => shader("spotlight", "Spotlight", "Patterns", |c, _, _, ctx| {
             let sx = WIDTH_PITCH * (0.5 + 0.42 * (ctx.time * 0.9).sin());
             let sy = HEIGHT_PITCH * (0.5 + 0.38 * (ctx.time * 1.7 + 1.0).sin());
             ctx.primary(key_u(c)).scale(glow(key_dist(c, sx, sy) / 3.2, 1.0))
         }),
-        "heartbeat" => shader("heartbeat", "Heartbeat", "Animated", |_, _, _, ctx| {
+        "heartbeat" => shader("heartbeat", "Heartbeat", "Ambient", |_, _, _, ctx| {
             let t = fract(ctx.time * 1.2);
             let thump = (-t * 15.0).exp() + if t > 0.22 { (-(t - 0.22) * 15.0).exp() } else { 0.0 };
             ctx.primary(0.5).scale(thump.min(1.0))
         }),
-        "aurora-classic" => shader("aurora-classic", "Aurora 1", "Animated", |c, x, y, ctx| {
+        "aurora-classic" => shader("aurora-classic", "Aurora 1", "Nature", |c, x, y, ctx| {
             let curtain = (x * 0.45 + ctx.time * 1.1).sin() * 1.2 + HEIGHT_PITCH * 0.5;
             Rgb::lerp(Rgb::new(0, 255, 140), Rgb::new(0, 120, 255), wave(key_u(c) * 2.0 + ctx.time * 0.5)).scale(glow(y - curtain, 1.4))
         }),
