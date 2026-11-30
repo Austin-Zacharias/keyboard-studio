@@ -256,6 +256,26 @@ body {
 .theme-dot:hover { transform: scale(1.18); border-color: #fff; }
 .theme-dot.active { border: 2px solid #fff; transform: scale(1.1); }
 
+.update-chip {
+  padding: 5px 11px;
+  border-radius: 6px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-hi);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s, background 0.15s;
+}
+.update-chip:hover { background: var(--accent-grad); color: var(--on-accent); transform: translateY(-1px); }
+.update-box {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 12px 14px;
+}
+
 .status-chip {
   display: flex;
   align-items: center;

@@ -27,6 +27,7 @@
     </nav>
 
     <div class="top-actions">
+      <button class="update-chip" id="topUpdateBtn" style="display: none;" title="A new update is available on GitHub">↑ Update</button>
       <span class="status-chip" id="hwBadge" title="USB HID connection status (VID 0x17EF · PID 0x619A)">K510 Active</span>
       <button class="icon-btn" id="settingsBtn" title="Settings, Audio Visualizer & Theme">⚙</button>
       <button class="icon-btn" id="infoBtn" title="Hardware Telemetry & Global Shortcuts">i</button>
@@ -452,6 +453,16 @@
         <button class="icon-btn" id="closeInfoBtn">✕</button>
       </div>
       <div id="infoStats" style="font-size: 13.5px; line-height: 1.7; color: var(--text-muted);"></div>
+      <div class="update-box" id="updateBox">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+          <span style="font-size: 13px; font-weight: 600; color: var(--text-primary);">Software Updates (v2.0.0)</span>
+          <button class="pill-btn" id="checkUpdatesBtn">Check for Updates</button>
+        </div>
+        <div id="updateStatusText" style="font-size: 12.5px; color: var(--text-muted); margin-top: 6px;">Checks GitHub Releases for newer versions.</div>
+        <div id="updateInstallRow" style="display: none; margin-top: 8px; gap: 8px; align-items: center;">
+          <button class="pill-btn active" id="installUpdateBtn">Download &amp; Install Update</button>
+        </div>
+      </div>
       <div style="font-size: 13px; color: var(--text-muted); line-height: 1.6; border-top: 1px solid var(--border-subtle); padding-top: 10px;">
         <strong>Global Shortcuts:</strong><br>
         <code>Ctrl+Alt+Right / Up</code> — Next lighting effect<br>

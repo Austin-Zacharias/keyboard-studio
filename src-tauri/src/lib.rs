@@ -239,6 +239,122 @@ fn export_audio_settings_dialog(json: String) -> Result<Option<String>, String> 
     Ok(Some(path))
 }
 
+#[derive(Serialize)]
+struct UpdateInfo {
+    current_version: String,
+    latest_version: String,
+    update_available: bool,
+    release_notes: String,
+    download_url: Option<String>,
+    html_url: String,
+}
+
+fn parse_semver(v: &str) -> (u64, u64, u64) {
+    let clean = v.trim().trim_start_matches(['v', 'V']);
+    let mut parts = clean.split(['.', '-']);
+    let maj = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+    let min = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+    let pat = parts.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+    (maj, min, pat)
+}
+
+#[tauri::command]
+fn check_for_updates() -> Result<UpdateInfo, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let out = std::process::Command::new("curl.exe")
+        .args([
+            "-fsSL",
+            "-H",
+            "User-Agent: Keyboard-Studio",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "https://api.github.com/repos/Austin-Zacharias/keyboard-studio/releases/latest",
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("Failed to run curl.exe: {e}"))?;
+
+    if !out.status.success() {
+        return Err("No published release found or network unavailable.".into());
+    }
+
+    let v: serde_json::Value =
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("Invalid GitHub response: {e}"))?;
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let tag = v.get("tag_name").and_then(|x| x.as_str()).unwrap_or(&current);
+    let latest = tag.trim_start_matches(['v', 'V']).to_string();
+    let notes = v.get("body").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let html_url = v
+        .get("html_url")
+        .and_then(|x| x.as_str())
+        .unwrap_or("https://github.com/Austin-Zacharias/keyboard-studio/releases")
+        .to_string();
+
+    let mut exe_url: Option<String> = None;
+    if let Some(assets) = v.get("assets").and_then(|x| x.as_array()) {
+        for a in assets {
+            let name = a.get("name").and_then(|x| x.as_str()).unwrap_or("").to_lowercase();
+            let url = a.get("browser_download_url").and_then(|x| x.as_str()).map(String::from);
+            if name.ends_with(".exe") {
+                if name.contains("setup") {
+                    exe_url = url;
+                    break;
+                }
+                if exe_url.is_none() {
+                    exe_url = url;
+                }
+            }
+        }
+    }
+
+    let update_available = parse_semver(&latest) > parse_semver(&current);
+    Ok(UpdateInfo {
+        current_version: current,
+        latest_version: latest,
+        update_available,
+        release_notes: notes,
+        download_url: exe_url,
+        html_url,
+    })
+}
+
+#[tauri::command]
+fn install_update(download_url: String, state: State<AppState>, app: tauri::AppHandle) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    if !download_url.starts_with("https://github.com/") && !download_url.starts_with("https://objects.githubusercontent.com/") {
+        return Err("Untrusted update download URL".into());
+    }
+
+    let dest = std::env::temp_dir().join("keyboard-studio-update-setup.exe");
+    let dest_str = dest.to_string_lossy().to_string();
+
+    let status = std::process::Command::new("curl.exe")
+        .args(["-fsSL", "-L", "-o", &dest_str, &download_url])
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map_err(|e| format!("Failed to download update: {e}"))?;
+
+    if !status.success() {
+        return Err("Failed to download installer from GitHub Releases.".into());
+    }
+    let meta = std::fs::metadata(&dest).map_err(|e| e.to_string())?;
+    if meta.len() < 100_000 {
+        return Err("Downloaded installer looks incomplete.".into());
+    }
+
+    std::process::Command::new(&dest)
+        .spawn()
+        .map_err(|e| format!("Failed to launch installer: {e}"))?;
+
+    state.0.lock().unwrap().hardware.close();
+    app.exit(0);
+    Ok(())
+}
+
 #[tauri::command]
 fn set_hardware(enabled: bool, state: State<AppState>) -> EngineStateDto {
     let mut st = state.0.lock().unwrap();
@@ -491,6 +607,8 @@ pub fn run() {
             update_audio_settings,
             audio_preset_action,
             export_audio_settings_dialog,
+            check_for_updates,
+            install_update,
             set_hardware,
             showcase_action,
             toggle_favourite,

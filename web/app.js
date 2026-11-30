@@ -15,6 +15,8 @@ if (window.__TAURI__) {
       else if (url === "/api/audio_settings") res = await invoke("update_audio_settings", { patch: body });
       else if (url === "/api/audio_preset") res = await invoke("audio_preset_action", { action: body.action, name: body.name });
       else if (url === "/api/export_audio_settings") res = { path: await invoke("export_audio_settings_dialog", { json: body.json }) };
+      else if (url === "/api/check_updates") res = await invoke("check_for_updates");
+      else if (url === "/api/install_update") res = await invoke("install_update", { downloadUrl: body.download_url });
       else if (url === "/api/hardware") res = await invoke("set_hardware", { enabled: body.enabled });
       else if (url === "/api/showcase") res = await invoke("showcase_action", { action: body.action, ids: body.ids, interval: body.interval, keep: body.keep });
       else if (url === "/api/favourite") res = { state: await invoke("toggle_favourite", { id: body.id }) };
@@ -208,6 +210,7 @@ async function initApp() {
   await fetchState();
   await fetchAnimations();
   initSSE();
+  setupUpdater();
   setInterval(tickGalleryThumbnails, 100);
 }
 
@@ -411,6 +414,73 @@ function setupTabs() {
     inp.value = "";
     showToast(`Saved audio preset '${name}'`);
   });
+}
+
+let _pendingUpdateUrl = null;
+async function checkForUpdates(silent = false) {
+  const txt = document.getElementById("updateStatusText");
+  const row = document.getElementById("updateInstallRow");
+  const topBtn = document.getElementById("topUpdateBtn");
+  const checkBtn = document.getElementById("checkUpdatesBtn");
+  if (!silent && txt) txt.textContent = "Checking GitHub Releases...";
+  if (checkBtn) checkBtn.disabled = true;
+  try {
+    const r = await fetch("/api/check_updates");
+    const info = await r.json();
+    if (info && info.update_available) {
+      _pendingUpdateUrl = info.download_url || null;
+      if (topBtn) {
+        topBtn.textContent = `↑ v${info.latest_version}`;
+        topBtn.style.display = "inline-flex";
+      }
+      if (txt) {
+        txt.innerHTML = `<strong>v${info.latest_version} available</strong> (you have v${info.current_version}).`;
+      }
+      if (row) row.style.display = _pendingUpdateUrl ? "flex" : "none";
+      if (!silent) showToast(`Update v${info.latest_version} available!`);
+    } else if (info) {
+      if (topBtn) topBtn.style.display = "none";
+      if (row) row.style.display = "none";
+      if (txt) txt.textContent = `You are on the latest version (v${info.current_version}).`;
+      if (!silent) showToast("You are up to date!");
+    }
+  } catch (e) {
+    if (!silent && txt) txt.textContent = "Could not check for updates (offline or no release yet).";
+  } finally {
+    if (checkBtn) checkBtn.disabled = false;
+  }
+}
+
+function setupUpdater() {
+  const topBtn = document.getElementById("topUpdateBtn");
+  const checkBtn = document.getElementById("checkUpdatesBtn");
+  const installBtn = document.getElementById("installUpdateBtn");
+  if (topBtn) {
+    topBtn.addEventListener("click", () => {
+      renderInfoStats();
+      infoModal.style.display = "flex";
+    });
+  }
+  if (checkBtn) checkBtn.addEventListener("click", () => checkForUpdates(false));
+  if (installBtn) {
+    installBtn.addEventListener("click", async () => {
+      if (!_pendingUpdateUrl) return;
+      installBtn.disabled = true;
+      installBtn.textContent = "Downloading installer...";
+      try {
+        await fetch("/api/install_update", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ download_url: _pendingUpdateUrl })
+        });
+      } catch (e) {
+        installBtn.disabled = false;
+        installBtn.textContent = "Download & Install Update";
+        showToast("Failed to download update");
+      }
+    });
+  }
+  setTimeout(() => checkForUpdates(true), 3000);
 }
 
 function formatAudioVal(key, v) {
