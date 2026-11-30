@@ -1,0 +1,15 @@
+# Rust / Cargo build artifacts (never commit ~3.8 GB target folder)
+/src-tauri/target/
+**/*.rs.bk
+
+# Packaged release artifacts
+/dist/
+*.zip
+*.exe
+*.msi
+
+# OS / Editor junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

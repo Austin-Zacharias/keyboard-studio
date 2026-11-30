@@ -1,0 +1,32 @@
+[package]
+name = "keyboard-studio"
+version = "2.0.0"
+description = "Keyboard Studio — Per-Key RGB & Audio Visualizer for K510 Mini Pro"
+authors = ["Austin Zacharias"]
+license = "MIT"
+repository = "https://github.com/Austin-Zacharias/keyboard-studio"
+edition = "2021"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hidapi = "2"
+cpal = "0.15"
+rustfft = "6"
+rand = "0.8"
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_System_LibraryLoader",
+] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
