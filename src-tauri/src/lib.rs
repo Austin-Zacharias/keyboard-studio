@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, TrayIconBuilder, TrayIconEvent},
-    Manager, State, WindowEvent,
+    Manager, State,
 };
 
 struct AppState(Arc<Mutex<EngineState>>);
@@ -81,11 +81,8 @@ fn set_effect(id: String, stop_showcase: Option<bool>, state: State<AppState>) -
 #[tauri::command]
 fn set_overlay(id: String, state: State<AppState>) -> EngineStateDto {
     let mut st = state.0.lock().unwrap();
-    if id == "none" || id.is_empty() {
-        st.overlay_effect = None;
-    } else {
-        st.overlay_effect = create_effect(&id);
-    }
+    st.overlay_effect = if id == "none" || id.is_empty() { None } else { create_effect(&id) };
+    st.save_last_session();
     st.state_version += 1;
     st.to_dto()
 }
@@ -109,6 +106,7 @@ fn update_settings(patch: SettingsPatch, state: State<AppState>) -> EngineStateD
     if let Some(b) = patch.brightness { st.settings.brightness = b; }
     if let Some(a) = patch.auto_color { st.settings.auto_color = a; }
     if let Some(d) = patch.demo_fallback { st.audio.demo_fallback = d; }
+    st.save_last_session();
     st.state_version += 1;
     st.to_dto()
 }
@@ -351,8 +349,65 @@ fn install_update(download_url: String, state: State<AppState>, app: tauri::AppH
         .map_err(|e| format!("Failed to launch installer: {e}"))?;
 
     state.0.lock().unwrap().hardware.close();
+    ALLOW_EXIT.store(true, std::sync::atomic::Ordering::Relaxed);
     app.exit(0);
     Ok(())
+}
+
+#[tauri::command]
+fn get_autostart() -> bool {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::process::Command::new("reg.exe")
+        .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "KeyboardStudio"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+#[tauri::command]
+fn set_autostart(enabled: bool) -> Result<bool, String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    if enabled {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let val = format!("\"{}\" --minimized", exe.to_string_lossy());
+        let status = std::process::Command::new("reg.exe")
+            .args([
+                "add",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                "/v",
+                "KeyboardStudio",
+                "/t",
+                "REG_SZ",
+                "/d",
+                &val,
+                "/f",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| e.to_string())?;
+        if !status.success() {
+            return Err("Failed to enable startup registry entry.".into());
+        }
+    } else {
+        let _ = std::process::Command::new("reg.exe")
+            .args(["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "KeyboardStudio", "/f"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+    }
+    Ok(enabled)
+}
+
+#[tauri::command]
+fn probe_keyboards() -> hardware::ProbeReport {
+    hardware::scan_and_probe_keyboards()
+}
+
+#[tauri::command]
+fn test_probe_flash() -> Result<String, String> {
+    hardware::probe_test_flash()
 }
 
 #[tauri::command]
@@ -544,8 +599,21 @@ fn gallery_thumbs(ids: Vec<String>, state: State<AppState>) -> HashMap<String, V
     out
 }
 
+static ALLOW_EXIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn show_or_recreate_main(app: &tauri::AppHandle) {
+    if let Some(win) = app.get_webview_window("main") {
+        let _ = win.show();
+        let _ = win.set_focus();
+    } else if let Some(cfg) = app.config().app.windows.first() {
+        if let Ok(win) = tauri::WebviewWindowBuilder::from_config(app, cfg).and_then(|b| b.build()) {
+            let _ = win.set_focus();
+        }
+    }
+}
+
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .setup(|app| {
             let data_dir = app.path().app_data_dir().unwrap_or_else(|_| std::env::temp_dir().join("keyboard-studio"));
             let engine = Arc::new(Mutex::new(EngineState::new(data_dir)));
@@ -566,37 +634,29 @@ pub fn run() {
             }
             tray_builder
                 .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "show" => {
-                        if let Some(win) = app.get_webview_window("main") {
-                            let _ = win.show();
-                            let _ = win.set_focus();
-                        }
-                    }
+                    "show" => show_or_recreate_main(app),
                     "next" => engine_tray.lock().unwrap().step_effect(1),
                     "quit" => {
                         engine_tray.lock().unwrap().hardware.close();
+                        ALLOW_EXIT.store(true, std::sync::atomic::Ordering::Relaxed);
                         app.exit(0);
                     }
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click { button: MouseButton::Left, .. } = event {
-                        if let Some(win) = tray.app_handle().get_webview_window("main") {
-                            let _ = win.show();
-                            let _ = win.set_focus();
-                        }
+                        show_or_recreate_main(tray.app_handle());
                     }
                 })
                 .build(app)?;
 
             start_engine_loop(engine, app.handle().clone());
-            Ok(())
-        })
-        .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let _ = window.hide();
-                api.prevent_close();
+            if std::env::args().any(|a| a == "--minimized") {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.close();
+                }
             }
+            Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_catalog,
@@ -609,6 +669,10 @@ pub fn run() {
             export_audio_settings_dialog,
             check_for_updates,
             install_update,
+            probe_keyboards,
+            test_probe_flash,
+            get_autostart,
+            set_autostart,
             set_hardware,
             showcase_action,
             toggle_favourite,
@@ -618,6 +682,14 @@ pub fn run() {
             animation_action,
             gallery_thumbs,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Keyboard Studio");
+        .build(tauri::generate_context!())
+        .expect("error while building Keyboard Studio");
+
+    app.run(|_app, event| {
+        if let tauri::RunEvent::ExitRequested { api, .. } = event {
+            if !ALLOW_EXIT.load(std::sync::atomic::Ordering::Relaxed) {
+                api.prevent_exit();
+            }
+        }
+    });
 }

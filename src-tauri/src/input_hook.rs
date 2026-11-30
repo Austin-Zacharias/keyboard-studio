@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
     KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
@@ -135,12 +136,17 @@ unsafe extern "system" fn ll_keyboard_proc(code: i32, wparam: WPARAM, lparam: LP
         }
 
         if is_down {
-            let ctrl = CTRL_DOWN.load(Ordering::Relaxed);
-            let alt = ALT_DOWN.load(Ordering::Relaxed) || (kb.flags & 0x20) != 0;
+            let async_ctrl = (GetAsyncKeyState(VK_CONTROL as i32) as u16 & 0x8000) != 0;
+            let async_alt = (GetAsyncKeyState(VK_MENU as i32) as u16 & 0x8000) != 0;
+            if !async_ctrl { CTRL_DOWN.store(false, Ordering::Relaxed); }
+            if !async_alt { ALT_DOWN.store(false, Ordering::Relaxed); }
+            let ctrl = CTRL_DOWN.load(Ordering::Relaxed) && async_ctrl;
+            let alt = (ALT_DOWN.load(Ordering::Relaxed) && async_alt) || (kb.flags & 0x20) != 0;
 
             if let Some(state_lock) = HOOK_STATE.get() {
                 if let Ok(mut st) = state_lock.lock() {
-                    if ctrl && alt {
+                    let is_hotkey = ctrl && alt && matches!(vk, 0x25..=0x28 | 0x30..=0x39);
+                    if is_hotkey {
                         match vk {
                             0x27 | 0x26 => st.actions.push(HookAction::NextMode), // Right / Up
                             0x25 | 0x28 => st.actions.push(HookAction::PrevMode), // Left / Down

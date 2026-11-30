@@ -82,7 +82,7 @@ pub fn create_typing(id: &str) -> Option<Box<dyn Effect>> {
         "typ-reactive" => press_fx("typ-reactive", "Reactive Keys", 0.8, 32, |c| c, |frame, _, &cell, age, col| {
             let lvl = 1.0 - age / 0.8; light(frame, cell, col, lvl * lvl);
         }),
-        "typ-ripple" => press_fx("typ-ripple", "Keypress Ripple", 1.2, 16, |c| (key_x(c), key_y(c)), |frame, _, &(ox, oy), age, col| {
+        "typ-ripple" => press_fx("typ-ripple", "Typing Ripple 1", 1.2, 16, |c| (key_x(c), key_y(c)), |frame, _, &(ox, oy), age, col| {
             let fade = 1.0 - age / 1.2;
             for c in 0..LAMP_COUNT { light(frame, c, col, glow((key_x(c) - ox).hypot((key_y(c) - oy) * 1.5) - age * 12.0, 0.5) * fade); }
         }),
@@ -143,10 +143,6 @@ pub fn create_typing(id: &str) -> Option<Box<dyn Effect>> {
             let fade = 1.0 - age / 1.4;
             for c in 0..LAMP_COUNT { light(frame, c, Rgb::new(200, 235, 255), glow(key_dist(c, ox, oy), 0.8) * fade); }
         }),
-        "typ-bloom" => press_fx("typ-bloom", "Bloom", 1.0, 24, |c| (key_x(c), key_y(c)), |frame, _, &(ox, oy), age, col| {
-            let fade = 1.0 - age / 1.0;
-            for c in 0..LAMP_COUNT { light(frame, c, col, glow(key_dist(c, ox, oy), age * 3.5 + 0.1) * fade); }
-        }),
         "typ-electric" => press_fx("typ-electric", "Electric Arc", 0.5, 20, |c| (key_x(c), key_y(c)), |frame, _, &(ox, oy), age, _| {
             let fade = 1.0 - age / 0.5;
             for c in 0..LAMP_COUNT {
@@ -155,7 +151,7 @@ pub fn create_typing(id: &str) -> Option<Box<dyn Effect>> {
                 }
             }
         }),
-        "typ-splash" => press_fx("typ-splash", "Splash", 0.8, 24, |c| (key_x(c), key_y(c)), |frame, _, &(ox, oy), age, _| {
+        "typ-splash" => press_fx("typ-splash", "Typing Ripple 2 (Splash)", 0.8, 24, |c| (key_x(c), key_y(c)), |frame, _, &(ox, oy), age, _| {
             let fade = 1.0 - age / 0.8;
             for c in 0..LAMP_COUNT { light(frame, c, Rgb::new(0, 180, 255), (1.0 - key_dist(c, ox, oy) / 1.5) * fade); }
         }),

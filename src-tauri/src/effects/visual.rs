@@ -58,40 +58,6 @@ impl Effect for SnowEffect {
     }
 }
 
-struct RainstormEffect { drops: Vec<(f64, f64, f64)>, splashes: Vec<(f64, f64)>, spawn: f64, time: f64 }
-impl Effect for RainstormEffect {
-    fn meta(&self) -> EffectMeta { EffectMeta { id: "nat-rainstorm", name: "Rainstorm", category: "Nature", uses_audio: false, uses_keys: false, works_as_overlay: false } }
-    fn reset(&mut self) { self.drops.clear(); self.splashes.clear(); self.time = 0.0; }
-    fn render(&mut self, frame: &mut Frame, ctx: &mut EffectContext) {
-        let dt = ctx.dt.clamp(0.0, 0.1) * ctx.settings.speed;
-        self.time += dt;
-        let mut rng = rand::thread_rng();
-        self.spawn += dt * 22.0;
-        while self.spawn >= 1.0 { self.spawn -= 1.0; self.drops.push((rng.gen_range(-1.0..WIDTH_PITCH + 3.0), -0.5, rng.gen_range(9.0..13.0))); }
-        let mut alive = Vec::new();
-        for mut d in self.drops.drain(..) {
-            d.0 += d.2 * 0.3 * dt; d.1 += d.2 * dt;
-            if d.1 > HEIGHT_PITCH - 0.3 { self.splashes.push((d.0, self.time)); } else { alive.push(d); }
-        }
-        self.drops = alive;
-        self.splashes.retain(|s| self.time - s.1 <= 0.5);
-        for c in 0..LAMP_COUNT {
-            let x = key_x(c); let y = key_y(c);
-            let mut col = Rgb::new(5, 10, 25);
-            for &(dx, dy, _) in &self.drops {
-                let lvl = 1.0 - to_segment(x, y, dx, dy, dx - 0.9, dy - 1.8) / 0.45;
-                if lvl > 0.0 { col = Rgb::max(col, Rgb::new(150, 190, 255).scale(lvl)); }
-            }
-            for &(sx, st) in &self.splashes {
-                let age = self.time - st;
-                let ring = glow((x - sx).abs() - age * 4.0, 0.4) * (1.0 - age / 0.5);
-                if y > HEIGHT_PITCH - 1.2 && ring > 0.05 { col = Rgb::max(col, WHITE.scale(ring * 0.8)); }
-            }
-            frame.cells[c] = col;
-        }
-    }
-}
-
 struct FallingLeavesEffect { leaves: Vec<(f64, f64, f64, f64, usize, f64)>, spawn: f64 }
 impl Effect for FallingLeavesEffect {
     fn meta(&self) -> EffectMeta { EffectMeta { id: "nat-leaves", name: "Falling Leaves", category: "Nature", uses_audio: false, uses_keys: false, works_as_overlay: false } }
@@ -261,21 +227,23 @@ impl Effect for FallingBlocksEffect {
         } else {
             if self.col < 0 {
                 let heights: Vec<usize> = (0..16).map(|c| { let mut h = 0; while h < 6 && self.board[c][5 - h] > 0.0 { h += 1; } h }).collect();
-                let min_h = *heights.iter().min().unwrap();
-                let choices: Vec<usize> = (0..16).filter(|&c| heights[c] == min_h).collect();
-                self.col = choices[rng.gen_range(0..choices.len())] as i32;
-                self.row = -1.0; self.tone = rng.gen::<f64>();
+                let choices: Vec<usize> = (0..16).filter(|&c| heights[c] < 6).collect();
+                if choices.is_empty() {
+                    self.wipe = 1.0;
+                } else {
+                    self.col = choices[rng.gen_range(0..choices.len())] as i32;
+                    self.row = -1.0;
+                    self.tone = rng.gen::<f64>();
+                }
             }
-            self.row += dt * 14.0;
-            let below = self.row.floor() as i32 + 1;
-            if below >= 6 || (below >= 0 && self.board[self.col as usize][below as usize] > 0.0) {
-                let landed = (below - 1).max(0) as usize;
-                self.board[self.col as usize][landed] = 1.0 + self.tone;
-                self.col = -1;
-                if landed == 0 { self.wipe = 1.0; }
-                if (0..16).all(|c| self.board[c][landed] > 0.0) {
-                    for rr in (1..=landed).rev() { for c in 0..16 { self.board[c][rr] = self.board[c][rr - 1]; } }
-                    for c in 0..16 { self.board[c][0] = 0.0; }
+            if self.col >= 0 {
+                self.row += dt * 14.0;
+                let below = self.row.floor() as i32 + 1;
+                if below >= 6 || (below >= 0 && self.board[self.col as usize][below as usize] > 0.0) {
+                    let landed = (below - 1).max(0) as usize;
+                    self.board[self.col as usize][landed] = 1.0 + self.tone;
+                    self.col = -1;
+                    if landed == 0 { self.wipe = 0.8; }
                 }
             }
         }
@@ -290,8 +258,8 @@ impl Effect for FallingBlocksEffect {
     }
 }
 
-struct BouncingBallEffect { px: f64, py: f64, vx: f64, vy: f64, trail: Vec<(f64, f64, f64)> }
-impl BouncingBallEffect { fn new() -> Self { Self { px: WIDTH_PITCH / 2.0, py: HEIGHT_PITCH / 2.0, vx: 7.0, vy: 4.0, trail: Vec::new() } } }
+struct BouncingBallEffect { px: f64, py: f64, vx: f64, vy: f64 }
+impl BouncingBallEffect { fn new() -> Self { Self { px: WIDTH_PITCH / 2.0, py: HEIGHT_PITCH / 2.0, vx: 7.0, vy: 4.0 } } }
 impl Effect for BouncingBallEffect {
     fn meta(&self) -> EffectMeta { EffectMeta { id: "ret-ball", name: "Bouncing Ball", category: "Retro", uses_audio: false, uses_keys: false, works_as_overlay: false } }
     fn reset(&mut self) { *self = Self::new(); }
@@ -300,17 +268,10 @@ impl Effect for BouncingBallEffect {
         self.px += self.vx * dt; self.py += self.vy * dt;
         if self.px < 0.5 { self.px = 0.5; self.vx = self.vx.abs(); } else if self.px > WIDTH_PITCH - 0.5 { self.px = WIDTH_PITCH - 0.5; self.vx = -self.vx.abs(); }
         if self.py < 0.5 { self.py = 0.5; self.vy = self.vy.abs(); } else if self.py > HEIGHT_PITCH - 0.5 { self.py = HEIGHT_PITCH - 0.5; self.vy = -self.vy.abs(); }
-        self.trail.push((self.px, self.py, ctx.time));
-        self.trail.retain(|t| ctx.time - t.2 <= 0.6);
+        let ball_col = ctx.primary(self.px / WIDTH_PITCH);
         for c in 0..LAMP_COUNT {
-            let mut col = BLACK;
-            for &(tx, ty, tt) in &self.trail {
-                let lvl = (1.0 - key_dist(c, tx, ty) / 0.9) * (1.0 - (ctx.time - tt) / 0.6);
-                if lvl > 0.0 { col = Rgb::max(col, ctx.primary(key_u(c)).scale(lvl)); }
-            }
-            let blvl = 1.0 - key_dist(c, self.px, self.py) / 0.7;
-            if blvl > 0.0 { col = Rgb::max(col, WHITE.scale(blvl)); }
-            frame.cells[c] = col;
+            let blvl = (1.0 - key_dist(c, self.px, self.py) / 0.85).clamp(0.0, 1.0);
+            frame.cells[c] = if blvl > 0.0 { Rgb::lerp(ball_col, WHITE, (blvl - 0.5).max(0.0) * 1.6).scale(blvl) } else { BLACK };
         }
     }
 }
@@ -458,13 +419,91 @@ impl Effect for FireworksEffect {
     }
 }
 
+fn letter_to_lamp(ch: char) -> Option<usize> {
+    match ch.to_ascii_uppercase() {
+        'A' => Some(58), 'B' => Some(65), 'C' => Some(63), 'D' => Some(56), 'E' => Some(34),
+        'F' => Some(55), 'G' => Some(54), 'H' => Some(53), 'I' => Some(39), 'J' => Some(52),
+        'K' => Some(51), 'L' => Some(50), 'M' => Some(67), 'N' => Some(66), 'O' => Some(40),
+        'P' => Some(41), 'Q' => Some(32), 'R' => Some(35), 'S' => Some(57), 'T' => Some(36),
+        'U' => Some(38), 'V' => Some(64), 'W' => Some(33), 'X' => Some(62), 'Y' => Some(37),
+        'Z' => Some(61), _ => None,
+    }
+}
+
+fn num_to_words(n: u16) -> String {
+    const ONES: [&str; 20] = [
+        "ZERO", "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE",
+        "TEN", "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN", "SIXTEEN", "SEVENTEEN", "EIGHTEEN", "NINETEEN",
+    ];
+    const TENS: [&str; 6] = ["", "", "TWENTY", "THIRTY", "FORTY", "FIFTY"];
+    if n < 20 {
+        ONES[n as usize].to_string()
+    } else {
+        let t = (n / 10) as usize;
+        let o = (n % 10) as usize;
+        if o == 0 { TENS[t].to_string() } else { format!("{}{}", TENS[t], ONES[o]) }
+    }
+}
+
+fn spell_word(frame: &mut Frame, word: &str, phase_t: f64, phase_len: f64, col: Rgb) {
+    let letters: Vec<usize> = word.chars().filter_map(letter_to_lamp).collect();
+    if letters.is_empty() || phase_t < 0.0 || phase_t >= phase_len { return; }
+    let slot = phase_len / letters.len() as f64;
+    let idx = (phase_t / slot) as usize;
+    if let Some(&lamp) = letters.get(idx) {
+        let in_slot = (phase_t % slot) / slot;
+        if in_slot < 0.82 {
+            frame.cells[lamp] = col;
+        }
+    }
+}
+
+struct WordClockEffect;
+impl Effect for WordClockEffect {
+    fn meta(&self) -> EffectMeta { EffectMeta { id: "ret-loading", name: "Word Clock", category: "Handy", uses_audio: false, uses_keys: false, works_as_overlay: false } }
+    fn render(&mut self, frame: &mut Frame, ctx: &mut EffectContext) {
+        let st = unsafe {
+            let mut t = std::mem::zeroed();
+            windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t);
+            t
+        };
+        frame.clear();
+
+        // Seconds on number row 1..0 (lamps 29..=20): light 1..9 one by one, disappear on 0
+        const NUM_ROW: [usize; 10] = [29, 28, 27, 26, 25, 24, 23, 22, 21, 20];
+        let sec_mod = (st.wSecond as usize) % 10;
+        if sec_mod > 0 {
+            for i in 0..sec_mod {
+                frame.cells[NUM_ROW[i]] = ctx.secondary(i as f64 / 9.0);
+            }
+        }
+
+        // Hour -> blank -> Minute -> blank -> AM/PM -> blank
+        let h12 = match st.wHour % 12 { 0 => 12, x => x };
+        let hour_word = num_to_words(h12);
+        let min_word = if st.wMinute == 0 { "OCLOCK".to_string() }
+            else if st.wMinute < 10 { format!("OH{}", num_to_words(st.wMinute)) }
+            else { num_to_words(st.wMinute) };
+        let ampm = if st.wHour < 12 { "AM" } else { "PM" };
+
+        let cyc = ctx.real_time % 8.0;
+        if cyc < 2.2 {
+            spell_word(frame, &hour_word, cyc, 2.2, Rgb::new(0, 220, 255));
+        } else if (2.6..5.4).contains(&cyc) {
+            spell_word(frame, &min_word, cyc - 2.6, 2.8, Rgb::new(255, 200, 40));
+        } else if (5.8..7.2).contains(&cyc) {
+            spell_word(frame, ampm, cyc - 5.8, 1.4, Rgb::new(255, 60, 160));
+        }
+    }
+}
+
 pub fn create_visual(id: &str) -> Option<Box<dyn Effect>> {
     Some(match id {
         "static" => shader("static", "Static Colour", "Common", |c, _, _, ctx| {
             if ctx.settings.auto_color { Rgb::from_hsv(key_u(c) * 300.0, 1.0, 1.0) } else { ctx.settings.color }
         }),
         "gradient" => shader("gradient", "Gradient", "Basic", |c, _, _, ctx| ctx.blend(key_u(c), key_u(c))),
-        "breathing" => shader("breathing", "Breathing", "Common", |c, _, _, ctx| {
+        "breathing" => shader("breathing", "Breathing 1", "Common", |c, _, _, ctx| {
             ctx.primary(key_u(c)).scale(0.5 - 0.5 * (ctx.time * 2.0 * std::f64::consts::PI / 3.0).cos())
         }),
         "wave-rainbow" => shader("wave-rainbow", "Rainbow Wave", "Common", |c, _, _, ctx| Rgb::from_hsv(key_u(c) * 360.0 - ctx.time * 90.0, 1.0, 1.0)),
@@ -502,7 +541,7 @@ pub fn create_visual(id: &str) -> Option<Box<dyn Effect>> {
             let thump = (-t * 15.0).exp() + if t > 0.22 { (-(t - 0.22) * 15.0).exp() } else { 0.0 };
             ctx.primary(0.5).scale(thump.min(1.0))
         }),
-        "aurora-classic" => shader("aurora-classic", "Northern Lights", "Animated", |c, x, y, ctx| {
+        "aurora-classic" => shader("aurora-classic", "Aurora 1", "Animated", |c, x, y, ctx| {
             let curtain = (x * 0.45 + ctx.time * 1.1).sin() * 1.2 + HEIGHT_PITCH * 0.5;
             Rgb::lerp(Rgb::new(0, 255, 140), Rgb::new(0, 120, 255), wave(key_u(c) * 2.0 + ctx.time * 0.5)).scale(glow(y - curtain, 1.4))
         }),
@@ -539,15 +578,9 @@ pub fn create_visual(id: &str) -> Option<Box<dyn Effect>> {
             }
             col
         }),
-        "amb-breath-wave" => shader("amb-breath-wave", "Breathing Wave", "Ambient", |c, _, _, ctx| {
+        "amb-breath-wave" => shader("amb-breath-wave", "Breathing 2 (Wave)", "Ambient", |c, _, _, ctx| {
             let u = key_u(c);
             ctx.blend(u, u).scale(0.08 + 0.92 * (0.5 - 0.5 * (2.0 * std::f64::consts::PI * (ctx.time / 4.5 - u * 0.7)).cos()))
-        }),
-        "amb-deep-sea" => shader("amb-deep-sea", "Deep Sea", "Ambient", |c, x, y, ctx| {
-            let v = key_v(c);
-            let water = Rgb::lerp(Rgb::new(0, 90, 150), Rgb::new(0, 6, 35), v);
-            let sun = smooth(0.25, 0.65, noise(x * 0.45 + ctx.time * 0.25, y * 0.7 + ctx.time * 0.1) * noise(x * 0.5 - ctx.time * 0.2 + 10.0, y * 0.6 + 5.0)) * (1.0 - 0.75 * v);
-            Rgb::max(water, Rgb::new(120, 220, 255).scale(sun * 0.8))
         }),
         "amb-zen" => shader("amb-zen", "Zen Garden", "Ambient", |_, x, y, ctx| {
             let d = (x - WIDTH_PITCH * 0.35).hypot((y - HEIGHT_PITCH * 0.5) * 1.5);
@@ -559,7 +592,7 @@ pub fn create_visual(id: &str) -> Option<Box<dyn Effect>> {
             let beam = smooth(0.3, 0.8, noise(x * 0.3 - ctx.time * 0.1, y * 0.2));
             Rgb::lerp(Rgb::new(4, 6, 20), Rgb::new(215, 230, 255), g * 0.75 + beam * 0.15)
         }),
-        "amb-lava-blobs" => shader("amb-lava-blobs", "Lava Blobs", "Ambient", |_, x, y, ctx| {
+        "amb-lava-blobs" => shader("amb-lava-blobs", "Lava 1 (Blobs)", "Ambient", |_, x, y, ctx| {
             let n = cloud(x * 0.35, y * 0.45 - ctx.time * 0.3);
             palette(smooth(0.48, 0.75, n), &[Rgb::new(30, 5, 2), Rgb::new(255, 60, 0), Rgb::new(255, 180, 10)]).scale(0.2 + 0.8 * smooth(0.35, 0.65, n))
         }),
@@ -657,20 +690,16 @@ pub fn create_visual(id: &str) -> Option<Box<dyn Effect>> {
             let foam = smooth(4.3, 5.3, y) * (0.5 + 0.5 * noise(x * 1.5, ctx.time * 4.0));
             Rgb::lerp(Rgb::lerp(Rgb::new(0, 25, 60), Rgb::new(60, 170, 255), 0.25 + 0.75 * streak), Rgb::new(230, 250, 255), foam)
         }),
-        "nat-lava-flow" => shader("nat-lava-flow", "Lava Flow", "Nature", |_, x, y, ctx| {
+        "nat-lava-flow" => shader("nat-lava-flow", "Lava 2 (Flow)", "Nature", |_, x, y, ctx| {
             let n = cloud(x * 0.32 - ctx.time * 0.18, y * 0.5 + ctx.time * 0.05);
             fire_color((0.12 + 0.85 * (1.0 - (n - 0.5).abs() * 7.0).max(0.0) + 0.10 * noise(x, ctx.time * 2.0)) * 0.92)
         }),
-        "nat-rainstorm" => Box::new(RainstormEffect { drops: Vec::new(), splashes: Vec::new(), spawn: 0.0, time: 0.0 }),
         "nat-leaves" => Box::new(FallingLeavesEffect { leaves: Vec::new(), spawn: 0.0 }),
         "nat-bubbles" => Box::new(BubblesEffect { bubbles: Vec::new(), spawn: 0.0 }),
         "nat-coral" => shader("nat-coral", "Coral Reef", "Nature", |c, x, y, ctx| {
             let corals = [Rgb::new(255, 60, 110), Rgb::new(255, 140, 40), Rgb::new(50, 220, 160), Rgb::new(160, 50, 240)];
             let sway = (x * 0.5 + ctx.time * 1.5 + y).sin() * 0.3;
             Rgb::max(Rgb::new(0, 15, 35), palette(fract(key_col(c) as f64 * 0.23), &corals).scale((0.3 + 0.7 * (1.0 - key_v(c) * 0.5)) * (0.8 + 0.2 * sway)))
-        }),
-        "nat-volcano" => shader("nat-volcano", "Volcano", "Nature", |c, x, _, ctx| {
-            fire_color((1.0 - (x - WIDTH_PITCH / 2.0).abs() / (WIDTH_PITCH * 0.45)) * (1.0 - key_v(c) * 0.8) + 0.25 * noise(x * 0.8, ctx.time * 2.0))
         }),
         "nat-frost" => shader("nat-frost", "Frost", "Nature", |_, x, y, ctx| {
             Rgb::lerp(Rgb::new(2, 10, 30), Rgb::new(180, 225, 255), smooth(0.4, 0.75, noise(x * 1.2, y * 1.5)) + noise(x * 3.0 + ctx.time * 0.2, y * 3.0).powi(4) * 0.4)
@@ -728,10 +757,7 @@ pub fn create_visual(id: &str) -> Option<Box<dyn Effect>> {
         "ret-paddle" => Box::new(PaddleRallyEffect::new()),
         "ret-snake-hunt" => Box::new(SnakeHuntEffect::new()),
         "ret-sort" => Box::new(SortingEffect::new()),
-        "ret-loading" => shader("ret-loading", "Loading Bar", "Retro", |c, _, _, ctx| {
-            let p = fract(ctx.time / 4.0); let u = key_u(c);
-            if (1..=4).contains(&key_row(c)) { if u <= p { ctx.primary(u) } else if u <= p + 0.05 { WHITE } else { ctx.secondary(0.5).scale(0.06) } } else { ctx.secondary(0.5).scale(0.06) }
-        }),
+        "ret-loading" => Box::new(WordClockEffect),
         "ret-8bit" => shader("ret-8bit", "8-Bit Rainbow", "Retro", |c, _, _, ctx| Rgb::from_hsv(((key_col(c) as f64 - ctx.time * 6.0).floor().rem_euclid(8.0)) * 45.0, 1.0, 1.0)),
         "sci-circuit" => shader("sci-circuit", "Circuit Board", "Sci-fi", |c, _, _, ctx| {
             let r = key_row(c) as i64; let col = key_col(c) as i64;

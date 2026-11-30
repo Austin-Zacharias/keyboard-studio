@@ -28,7 +28,7 @@
 
     <div class="top-actions">
       <button class="update-chip" id="topUpdateBtn" style="display: none;" title="A new update is available on GitHub">↑ Update</button>
-      <span class="status-chip" id="hwBadge" title="USB HID connection status (VID 0x17EF · PID 0x619A)">K510 Active</span>
+      <span class="status-chip" id="hwBadge" style="cursor: pointer;" title="Click to scan keyboards, test HID LampArray, or request keyboard support">K510 Active</span>
       <button class="icon-btn" id="settingsBtn" title="Settings, Audio Visualizer & Theme">⚙</button>
       <button class="icon-btn" id="infoBtn" title="Hardware Telemetry & Global Shortcuts">i</button>
     </div>
@@ -96,7 +96,14 @@
               </div>
 
               <div class="control-card flat">
-                <div class="card-title">Audio Fallback &amp; Shortcuts</div>
+                <div class="card-title">Startup &amp; Audio Fallback</div>
+                <label class="toggle-row" title="Launch Keyboard Studio silently in the system tray when Windows starts">
+                  <span class="label-body">Start with Windows (in tray)</span>
+                  <span class="switch">
+                    <input type="checkbox" id="autostartToggle">
+                    <span class="slider-round"></span>
+                  </span>
+                </label>
                 <label class="toggle-row" title="Generates a simulated beat when no system audio is playing so music effects still animate">
                   <span class="label-body">Simulate music when no audio detected</span>
                   <span class="switch">
@@ -104,12 +111,19 @@
                     <span class="slider-round"></span>
                   </span>
                 </label>
-                <div class="hint-text">
-                  Hotkeys: <code>Ctrl+Alt+←/→/↑/↓</code> cycle effects · <code>Ctrl+Alt+1..0</code> jump to Favourites.
-                </div>
               </div>
             </div>
           </details>
+
+          <!-- Dedicated Global Shortcuts Card -->
+          <div class="shortcuts-card">
+            <div class="card-title">Global Shortcuts</div>
+            <div class="shortcuts-grid">
+              <div class="shortcut-item"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>→</kbd>/<kbd>↑</kbd> <span>Next effect</span></div>
+              <div class="shortcut-item"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>↓</kbd> <span>Previous effect</span></div>
+              <div class="shortcut-item"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd>.. <kbd>0</kbd> <span>Jump to Favourites 1–10</span></div>
+            </div>
+          </div>
         </div>
 
         <!-- Right Inspector Panel (Inspired by Dynamic Lighting Sidebar) -->
@@ -453,9 +467,12 @@
         <button class="icon-btn" id="closeInfoBtn">✕</button>
       </div>
       <div id="infoStats" style="font-size: 13.5px; line-height: 1.7; color: var(--text-muted);"></div>
+      <div class="btn-row">
+        <button class="pill-btn active" id="openProbeBtn">Probe / Add Keyboard Support</button>
+      </div>
       <div class="update-box" id="updateBox">
         <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
-          <span style="font-size: 13px; font-weight: 600; color: var(--text-primary);">Software Updates (v2.0.0)</span>
+          <span style="font-size: 13px; font-weight: 600; color: var(--text-primary);">Software Updates (v2.1.0)</span>
           <button class="pill-btn" id="checkUpdatesBtn">Check for Updates</button>
         </div>
         <div id="updateStatusText" style="font-size: 12.5px; color: var(--text-muted); margin-top: 6px;">Checks GitHub Releases for newer versions.</div>
@@ -463,11 +480,55 @@
           <button class="pill-btn active" id="installUpdateBtn">Download &amp; Install Update</button>
         </div>
       </div>
-      <div style="font-size: 13px; color: var(--text-muted); line-height: 1.6; border-top: 1px solid var(--border-subtle); padding-top: 10px;">
-        <strong>Global Shortcuts:</strong><br>
-        <code>Ctrl+Alt+Right / Up</code> — Next lighting effect<br>
-        <code>Ctrl+Alt+Left / Down</code> — Previous lighting effect<br>
-        <code>Ctrl+Alt+1..9, 0</code> — Jump to Favourites 1–10
+    </div>
+  </div>
+
+  <!-- Keyboard Probe & GitHub Support Request Modal -->
+  <div class="modal-overlay" id="probeModal">
+    <div class="modal-box probe-modal">
+      <div class="modal-header">
+        <div class="modal-title">Keyboard Compatibility &amp; Probe</div>
+        <button class="icon-btn" id="closeProbeBtn">✕</button>
+      </div>
+
+      <div class="btn-row" style="justify-content: space-between;">
+        <span class="hint-text">Detects connected USB keyboards, lighting capabilities, and tests HID LampArray support.</span>
+        <div class="btn-row">
+          <button class="pill-btn" id="rescanProbeBtn">Scan Keyboards</button>
+          <button class="pill-btn active" id="flashProbeBtn">Test RGB Flash</button>
+        </div>
+      </div>
+
+      <div class="probe-list" id="probeDevicesList"></div>
+
+      <div>
+        <div class="card-title" style="margin-bottom: 6px;">Raw HID Probe Output</div>
+        <pre class="probe-raw" id="probeRawOutput">Scanning...</pre>
+      </div>
+
+      <div class="control-card flat" style="gap: 8px;">
+        <div class="card-title">Not working? Request Support on GitHub</div>
+        <div class="btn-row">
+          <input type="text" class="text-input" id="reqBrandModel" placeholder="Keyboard Brand &amp; Model (e.g. Keychron K2 Pro)" style="flex: 2;">
+          <select id="reqLayout" style="flex: 1;">
+            <option value="75%">75% Layout</option>
+            <option value="60%">60% Layout</option>
+            <option value="65%">65% Layout</option>
+            <option value="TKL (80%)">TKL (80%)</option>
+            <option value="Full-Size (100%)">Full-Size (100%)</option>
+          </select>
+          <select id="reqLightingType" style="flex: 1;">
+            <option value="Per-Key RGB">Per-Key RGB</option>
+            <option value="Zone / Rainbow RGB">Zone / Rainbow RGB</option>
+            <option value="Single Color">Single Color</option>
+            <option value="Hardware-Only">Hardware-Only</option>
+          </select>
+        </div>
+        <input type="text" class="text-input" id="reqNotes" placeholder="What happened during Test RGB Flash? (e.g. didn't light up / wrong keys)">
+        <div class="btn-row" style="justify-content: flex-end;">
+          <button class="pill-btn" id="copyProbeBtn">Copy Report</button>
+          <button class="pill-btn active" id="submitGithubProbeBtn">Submit Request on GitHub</button>
+        </div>
       </div>
     </div>
   </div>

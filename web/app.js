@@ -17,6 +17,10 @@ if (window.__TAURI__) {
       else if (url === "/api/export_audio_settings") res = { path: await invoke("export_audio_settings_dialog", { json: body.json }) };
       else if (url === "/api/check_updates") res = await invoke("check_for_updates");
       else if (url === "/api/install_update") res = await invoke("install_update", { downloadUrl: body.download_url });
+      else if (url === "/api/probe_keyboards") res = await invoke("probe_keyboards");
+      else if (url === "/api/probe_flash") res = await invoke("test_probe_flash");
+      else if (url === "/api/autostart" && (!opts.method || opts.method === "GET")) res = { enabled: await invoke("get_autostart") };
+      else if (url === "/api/autostart") res = { enabled: await invoke("set_autostart", { enabled: body.enabled }) };
       else if (url === "/api/hardware") res = await invoke("set_hardware", { enabled: body.enabled });
       else if (url === "/api/showcase") res = await invoke("showcase_action", { action: body.action, ids: body.ids, interval: body.interval, keep: body.keep });
       else if (url === "/api/favourite") res = { state: await invoke("toggle_favourite", { id: body.id }) };
@@ -211,6 +215,8 @@ async function initApp() {
   await fetchAnimations();
   initSSE();
   setupUpdater();
+  setupProbeModal();
+  setupAutostart();
   setInterval(tickGalleryThumbnails, 100);
 }
 
@@ -483,6 +489,120 @@ function setupUpdater() {
   setTimeout(() => checkForUpdates(true), 3000);
 }
 
+function setupAutostart() {
+  const el = document.getElementById("autostartToggle");
+  if (!el) return;
+  fetch("/api/autostart").then(r => r.json()).then(d => {
+    if (d && typeof d.enabled === "boolean") el.checked = d.enabled;
+  }).catch(() => {});
+  el.addEventListener("change", () => {
+    fetch("/api/autostart", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: el.checked })
+    }).then(r => r.json()).then(d => {
+      showToast(d.enabled ? "Will start with Windows (in tray)" : "Removed from Windows startup");
+    }).catch(() => showToast("Failed to update startup setting"));
+  });
+}
+
+function setupProbeModal() {
+  const probeModal = document.getElementById("probeModal");
+  const openBtn = document.getElementById("openProbeBtn");
+  const closeBtn = document.getElementById("closeProbeBtn");
+  const rescanBtn = document.getElementById("rescanProbeBtn");
+  const flashBtn = document.getElementById("flashProbeBtn");
+  const copyBtn = document.getElementById("copyProbeBtn");
+  const submitBtn = document.getElementById("submitGithubProbeBtn");
+  const listEl = document.getElementById("probeDevicesList");
+  const rawEl = document.getElementById("probeRawOutput");
+
+  let lastProbeRaw = "";
+
+  const runScan = async () => {
+    if (rawEl) rawEl.textContent = "Scanning USB HID keyboards...";
+    try {
+      const r = await fetch("/api/probe_keyboards");
+      const rep = await r.json();
+      lastProbeRaw = rep.raw_summary || "No output";
+      if (rawEl) rawEl.textContent = lastProbeRaw;
+      if (listEl) {
+        listEl.innerHTML = "";
+        if (!rep.keyboards || rep.keyboards.length === 0) {
+          listEl.innerHTML = `<div class="probe-dev-card"><span>No USB HID keyboards detected.</span></div>`;
+        } else {
+          rep.keyboards.forEach(kb => {
+            const card = document.createElement("div");
+            card.className = "probe-dev-card";
+            card.innerHTML = `
+              <div>
+                <div style="font-weight: 700; color: var(--text-primary);">${kb.manufacturer} ${kb.product}</div>
+                <div style="font-size: 12px; color: var(--text-muted);">${kb.vid}:${kb.pid} · ${kb.lamp_count ? kb.lamp_count + " lamps" : "No LampArray"}</div>
+              </div>
+              <span class="probe-mode-badge ${kb.supported_now ? "" : "warn"}">${kb.lighting_mode}</span>
+            `;
+            listEl.appendChild(card);
+          });
+        }
+      }
+    } catch (e) {
+      if (rawEl) rawEl.textContent = "Probe failed: " + e;
+    }
+  };
+
+  const openProbe = () => {
+    if (infoModal) infoModal.style.display = "none";
+    if (probeModal) probeModal.style.display = "flex";
+    runScan();
+  };
+
+  if (hwBadge) hwBadge.addEventListener("click", openProbe);
+  if (openBtn) openBtn.addEventListener("click", openProbe);
+  if (closeBtn) closeBtn.addEventListener("click", () => { probeModal.style.display = "none"; });
+  if (rescanBtn) rescanBtn.addEventListener("click", runScan);
+  window.addEventListener("click", (e) => { if (e.target === probeModal) probeModal.style.display = "none"; });
+
+  if (flashBtn) {
+    flashBtn.addEventListener("click", async () => {
+      try {
+        const r = await fetch("/api/probe_flash", { method: "POST" });
+        const msg = await r.json();
+        showToast(typeof msg === "string" ? msg : "Flash test finished");
+      } catch (e) {
+        showToast("Flash test failed: " + e);
+      }
+    });
+  }
+
+  const buildReportText = () => {
+    const model = (document.getElementById("reqBrandModel")?.value || "").trim() || "Unknown Keyboard";
+    const layout = document.getElementById("reqLayout")?.value || "Unknown";
+    const ltype = document.getElementById("reqLightingType")?.value || "Unknown";
+    const notes = (document.getElementById("reqNotes")?.value || "").trim() || "N/A";
+    return `### Keyboard Support Request\n- **Brand & Model:** ${model}\n- **Layout:** ${layout}\n- **Lighting Type:** ${ltype}\n- **Notes:** ${notes}\n\n### HID Probe Output\n\`\`\`\n${lastProbeRaw}\n\`\`\``;
+  };
+
+  if (copyBtn) {
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(buildReportText());
+        showToast("Probe report copied to clipboard!");
+      } catch (e) {}
+    });
+  }
+
+  if (submitBtn) {
+    submitBtn.addEventListener("click", async () => {
+      const model = (document.getElementById("reqBrandModel")?.value || "").trim() || "New Keyboard";
+      const body = buildReportText();
+      try { await navigator.clipboard.writeText(body); } catch (e) {}
+      const url = `https://github.com/Austin-Zacharias/keyboard-studio/issues/new?title=${encodeURIComponent("[Keyboard Support] " + model)}&body=${encodeURIComponent(body)}`;
+      window.open(url, "_blank");
+      showToast("Opened GitHub Issue form (report also copied!)");
+    });
+  }
+}
+
 function formatAudioVal(key, v) {
   if (key === "agc_decay") return Number(v).toFixed(3);
   if (key === "bass_max_hz" || key === "max_hz" || key === "silence_ms") return String(Math.round(v));
@@ -713,11 +833,13 @@ function applyState(state) {
 // ── Controls Setup ──────────────────────────────────────────────────────────
 function setupControls() {
   const sendSettings = (patch) => {
-    fetch("/api/settings", {
+    return fetch("/api/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(patch)
-    });
+    }).then(r => r.json()).then(st => {
+      if (st) applyState(st);
+    }).catch(() => {});
   };
 
   let activeColorTarget = "primary";
@@ -791,11 +913,13 @@ function setupControls() {
   if (allColorRainbowBtn) {
     allColorRainbowBtn.addEventListener("click", () => {
       const next = !lastState.auto_color;
+      lastState.auto_color = next;
       sendSettings({ auto_color: next });
       primaryColorTrigger.classList.toggle("rainbow", next);
       if (!next) primaryColorTrigger.style.background = primaryColorPicker.value;
       allColorRainbowBtn.classList.toggle("active", next);
       renderPopoverGrid();
+      showToast(next ? "All-Colour Rainbow enabled" : "Solid / Custom Colour mode");
     });
   }
   const triggerNativePicker = () => {

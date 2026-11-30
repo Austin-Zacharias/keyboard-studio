@@ -216,12 +216,12 @@ pub fn all_metadata() -> Vec<EffectMeta> {
         "gradient", "custom", "animation",
         // Animated (7)
         "snake", "radar", "spotlight", "heartbeat", "aurora-classic", "matrix-rain", "snow",
-        // Ambient (10)
-        "amb-candle", "amb-tide", "amb-clouds", "amb-sunset", "amb-fireflies", "amb-breath-wave", "amb-deep-sea", "amb-zen", "amb-moonlight", "amb-lava-blobs",
+        // Ambient (8)
+        "amb-candle", "amb-tide", "amb-clouds", "amb-sunset", "amb-fireflies", "amb-breath-wave", "amb-zen", "amb-moonlight", "amb-lava-blobs",
         // Patterns (14)
         "pat-plasma", "pat-kaleido", "pat-spiral", "pat-tunnel", "pat-checker", "pat-stripes", "pat-moire", "pat-cells", "pat-chevrons", "pat-diamonds", "pat-interference", "pat-dissolve", "pat-turn-gradient", "pat-ribbons",
-        // Nature (12)
-        "nat-ocean", "nat-sunrise", "nat-forest", "nat-waterfall", "nat-lava-flow", "nat-rainstorm", "nat-leaves", "nat-bubbles", "nat-coral", "nat-volcano", "nat-frost", "nat-meadow",
+        // Nature (10)
+        "nat-ocean", "nat-sunrise", "nat-forest", "nat-waterfall", "nat-lava-flow", "nat-leaves", "nat-bubbles", "nat-coral", "nat-frost", "nat-meadow",
         // Space (10)
         "spc-warp", "spc-galaxy", "spc-nebula", "spc-shooting-stars", "spc-orbits", "spc-blackhole", "spc-pulsar", "spc-eclipse", "spc-constellations", "spc-solar",
         // Retro (8)
@@ -234,8 +234,8 @@ pub fn all_metadata() -> Vec<EffectMeta> {
         "hnd-clock", "hnd-gaming", "hnd-typing-guide", "hnd-focus", "hnd-shortcuts", "hnd-nightlight",
         // Music (14)
         "mus-spectrum", "mus-bass-pulse", "mus-vu", "mus-mirror", "mus-spectrogram", "mus-beat-rings", "mus-fire", "mus-bass-wave", "mus-treble", "mus-disco", "mus-aurora", "mus-mood", "mus-row-eq", "mus-circ-spec",
-        // Typing (13)
-        "typ-reactive", "typ-ripple", "typ-rainbow", "typ-trail", "typ-column", "typ-row-sweep", "typ-fireworks", "typ-frost", "typ-bloom", "typ-electric", "typ-splash", "typ-crosshair", "typ-heatmap",
+        // Typing (12)
+        "typ-reactive", "typ-ripple", "typ-rainbow", "typ-trail", "typ-column", "typ-row-sweep", "typ-fireworks", "typ-frost", "typ-electric", "typ-splash", "typ-crosshair", "typ-heatmap",
         // K510 Custom (11)
         "k510-soundwave", "k510-rain", "k510-pacman", "k510-angled-bounce", "k510-angled-stream", "k510-bars", "k510-ripples", "k510-center-split", "k510-supernova", "k510-neon-pulse", "k510-laser",
     ];
@@ -258,9 +258,9 @@ mod tests {
     #[test]
     fn all_129_effects_instantiate_and_render() {
         let metas = all_metadata();
-        assert_eq!(metas.len(), 129, "expected 129 effects, got {}", metas.len());
+        assert_eq!(metas.len(), 125, "expected 125 effects, got {}", metas.len());
         let unique: HashSet<&str> = metas.iter().map(|m| m.id).collect();
-        assert_eq!(unique.len(), 129, "duplicate effect IDs found");
+        assert_eq!(unique.len(), 125, "duplicate effect IDs found");
 
         let mut audio = AudioEngine::new();
         let settings = EffectSettings::default();

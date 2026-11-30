@@ -60,7 +60,7 @@ where
 pub fn create_audio_fx(id: &str) -> Option<Box<dyn Effect>> {
     Some(match id {
         // ── RaptorSense Music Collection (14) ──
-        "mus-spectrum" => music_fx("mus-spectrum", "Music Spectrum", "Music", GRID_COLUMNS, |frame, ctx, bands, _, _, _, _, _| {
+        "mus-spectrum" => music_fx("mus-spectrum", "Equalizer 2 (Classic)", "Music", GRID_COLUMNS, |frame, ctx, bands, _, _, _, _, _| {
             frame.clear();
             for c in 0..LAMP_COUNT {
                 let lit = (bands[key_col(c)] * GRID_ROWS as f64 - (GRID_ROWS - 1 - key_row(c)) as f64).clamp(0.0, 1.0);
@@ -84,7 +84,7 @@ pub fn create_audio_fx(id: &str) -> Option<Box<dyn Effect>> {
                 }
             })
         }
-        "mus-mirror" => music_fx("mus-mirror", "Mirrored Spectrum", "Music", 16, |frame, ctx, bands, _, _, _, _, _| {
+        "mus-mirror" => music_fx("mus-mirror", "Equalizer 3 (Mirrored)", "Music", 16, |frame, ctx, bands, _, _, _, _, _| {
             let mid = HEIGHT_PITCH / 2.0;
             for c in 0..LAMP_COUNT {
                 let u = key_u(c); let fm = (key_y(c) - mid).abs();
@@ -190,7 +190,7 @@ pub fn create_audio_fx(id: &str) -> Option<Box<dyn Effect>> {
         }
         "mus-aurora" => {
             let mut phase = 0.0f64;
-            music_fx("mus-aurora", "Music Aurora", "Music", 16, move |frame, ctx, _, _, dt, _, level, _| {
+            music_fx("mus-aurora", "Aurora 2 (Music)", "Music", 16, move |frame, ctx, _, _, dt, _, level, _| {
                 phase += dt * (0.4 + 2.2 * level);
                 for c in 0..LAMP_COUNT {
                     let mix = noise(key_x(c) * 0.22 + phase * 0.35, key_y(c) * 0.3 - phase * 0.15);
@@ -202,7 +202,7 @@ pub fn create_audio_fx(id: &str) -> Option<Box<dyn Effect>> {
         }
         "mus-mood" => {
             let mut hue = 200.0f64; let mut t = 0.0f64;
-            music_fx("mus-mood", "Mood Colour", "Music", 16, move |frame, _, bands, _, _, real, level, _| {
+            music_fx("mus-mood", "Frequency Hue (Bass→Treble)", "Music", 16, move |frame, _, bands, _, _, real, level, _| {
                 t += real;
                 let total: f64 = bands.iter().sum();
                 let w: f64 = bands.iter().enumerate().map(|(i, b)| b * i as f64).sum();
@@ -351,7 +351,7 @@ pub fn create_audio_fx(id: &str) -> Option<Box<dyn Effect>> {
         }
         "k510-bars" => {
             let mut hue = 180.0f64; let mut flash = 0.0f64;
-            music_fx("k510-bars", "Studio Equalizer", "K510 Custom", 24, move |frame, ctx, bands, beat, _, real, _, _| {
+            music_fx("k510-bars", "Equalizer 1 (Studio)", "K510 Custom", 24, move |frame, ctx, bands, beat, _, real, _, _| {
                 if beat { hue = (hue + 25.0) % 360.0; flash = 1.0; } else { flash *= (-real / 0.14).exp(); }
                 for c in 0..LAMP_COUNT {
                     let u = key_u(c);
@@ -389,7 +389,7 @@ pub fn create_audio_fx(id: &str) -> Option<Box<dyn Effect>> {
         }
         "k510-center-split" => {
             let mut hue = 180.0f64; let mut flash = 0.0f64;
-            music_fx("k510-center-split", "Center Split Wings", "K510 Custom", 24, move |frame, _, bands, beat, _, real, _, _| {
+            music_fx("k510-center-split", "Equalizer 4 (Center Split)", "K510 Custom", 24, move |frame, _, bands, beat, _, real, _, _| {
                 if beat { hue = (hue + 25.0) % 360.0; flash = 1.0; } else { flash *= (-real / 0.14).exp(); }
                 for c in 0..LAMP_COUNT {
                     let dc = (key_u(c) - 0.5).abs() * 2.0;

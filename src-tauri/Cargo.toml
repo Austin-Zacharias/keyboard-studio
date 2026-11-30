@@ -1,6 +1,6 @@
 [package]
 name = "keyboard-studio"
-version = "2.0.0"
+version = "2.1.0"
 description = "Keyboard Studio — Per-Key RGB & Audio Visualizer for K510 Mini Pro"
 authors = ["Austin Zacharias"]
 license = "MIT"
@@ -23,6 +23,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
 ] }
 
 [profile.release]

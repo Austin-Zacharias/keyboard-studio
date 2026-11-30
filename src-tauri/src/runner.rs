@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct SavedProfile {
@@ -157,6 +157,21 @@ impl EngineState {
         if let Ok(txt) = fs::read_to_string(self.data_dir.join("audio_presets.json")) {
             if let Ok(ap) = serde_json::from_str(&txt) { self.audio_presets = ap; }
         }
+        if let Ok(txt) = fs::read_to_string(self.data_dir.join("last_session.json")) {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&txt) {
+                if let Some(s) = val.get("settings").and_then(|x| serde_json::from_value(x.clone()).ok()) {
+                    self.settings = s;
+                }
+                if let Some(ov) = val.get("overlay_id").and_then(|x| x.as_str()) {
+                    if ov != "none" && !ov.is_empty() {
+                        self.overlay_effect = create_effect(ov);
+                    }
+                }
+                if let Some(eid) = val.get("effect_id").and_then(|x| x.as_str()) {
+                    let _ = self.set_effect(eid, false);
+                }
+            }
+        }
         if self.animations.is_empty() {
             let mut frames = Vec::new();
             for step in 0..8 {
@@ -201,6 +216,18 @@ impl EngineState {
         }
     }
 
+    pub fn save_last_session(&self) {
+        let ov = self.overlay_effect.as_ref().map(|o| o.meta().id).unwrap_or("none");
+        let payload = serde_json::json!({
+            "effect_id": self.active_effect.meta().id,
+            "overlay_id": ov,
+            "settings": self.settings,
+        });
+        if let Ok(txt) = serde_json::to_string_pretty(&payload) {
+            let _ = fs::write(self.data_dir.join("last_session.json"), txt);
+        }
+    }
+
     pub fn set_effect(&mut self, id: &str, stop_showcase: bool) -> bool {
         if stop_showcase && self.showcase_active {
             self.showcase_active = false;
@@ -212,6 +239,7 @@ impl EngineState {
             eff.cells = self.painted.cells;
             self.active_effect = Box::new(eff);
             self.state_version += 1;
+            self.save_last_session();
             return true;
         }
         if id == "animation" {
@@ -225,12 +253,14 @@ impl EngineState {
             eff.music_reaction = self.animation.music_reaction.clone();
             self.active_effect = Box::new(eff);
             self.state_version += 1;
+            self.save_last_session();
             return true;
         }
         if let Some(mut eff) = create_effect(id) {
             eff.reset();
             self.active_effect = eff;
             self.state_version += 1;
+            if stop_showcase { self.save_last_session(); }
             return true;
         }
         false
@@ -356,6 +386,31 @@ pub fn start_engine_loop(state: Arc<Mutex<EngineState>>, app: AppHandle) {
                     }
                 }
 
+                // Boost contrast & hue vividness (deeper blacks + punchier colors)
+                for cell in &mut frame.cells {
+                    let max_v = cell.r.max(cell.g).max(cell.b) as f64 / 255.0;
+                    if max_v <= 0.025 {
+                        *cell = BLACK;
+                    } else {
+                        let min_v = cell.r.min(cell.g).min(cell.b) as f64 / 255.0;
+                        let target_v = max_v.powf(1.22).min(1.0);
+                        let sat_boost = 0.84; // pull channels slightly away from gray for richer hues
+                        let adj = |ch: u8| -> u8 {
+                            let n = ch as f64 / 255.0;
+                            let d = if max_v > min_v {
+                                let sat = min_v * sat_boost + (n - min_v) * ((max_v - min_v * sat_boost) / (max_v - min_v));
+                                sat * (target_v / max_v)
+                            } else {
+                                n * (target_v / max_v)
+                            };
+                            (d.clamp(0.0, 1.0) * 255.0).round() as u8
+                        };
+                        cell.r = adj(cell.r);
+                        cell.g = adj(cell.g);
+                        cell.b = adj(cell.b);
+                    }
+                }
+
                 st.current_frame = frame.clone();
                 if st.hardware_enabled {
                     let b = st.settings.brightness;
@@ -395,7 +450,9 @@ pub fn start_engine_loop(state: Arc<Mutex<EngineState>>, app: AppHandle) {
             }
 
             if let Some(payload) = payload_opt {
-                let _ = app.emit("frame-update", payload);
+                if app.get_webview_window("main").is_some() {
+                    let _ = app.emit("frame-update", payload);
+                }
             }
 
             let elapsed = now.elapsed();
