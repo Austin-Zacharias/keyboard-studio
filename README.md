@@ -57,6 +57,13 @@ The compiled binary and `WebView2Loader.dll` will be in `src-tauri/target/releas
 
 ---
 
+## Acknowledgments
+
+- Built as the continuation of [`Austin-Zacharias/legion-k510-audio-visualizer`](https://github.com/Austin-Zacharias/legion-k510-audio-visualizer).
+- Audio visualizer tuning, effect concepts, and UI layout inspired by **RaptorSense** and **Windows Dynamic Lighting**.
+
+---
+
 ## License
 
 Released under the [MIT License](LICENSE).
