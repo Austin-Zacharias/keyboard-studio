@@ -1,6 +1,6 @@
 [package]
 name = "keyboard-studio"
-version = "2.1.0"
+version = "2.2.0-beta.1"
 description = "Keyboard Studio — Per-Key RGB & Audio Visualizer for K510 Mini Pro"
 authors = ["Austin Zacharias"]
 license = "MIT"

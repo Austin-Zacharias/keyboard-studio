@@ -1,11 +1,15 @@
 use crate::frame::{Frame, LAMP_COUNT};
+use crate::geometry::{key_u, key_v};
 use hidapi::{HidApi, HidDevice};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 const LENOVO_VID: u16 = 0x17EF;
+const K510_PID: u16 = 0x619A;
 const REPORT_ATTRIBUTES: u8 = 1;
+const REPORT_REQUEST: u8 = 2;
+const REPORT_RESPONSE: u8 = 3;
 const REPORT_MULTI_UPDATE: u8 = 4;
 const REPORT_CONTROL: u8 = 6;
 
@@ -14,6 +18,9 @@ pub struct K510Hardware {
     pub lamp_count: u16,
     pub min_interval: Duration,
     pub connected: bool,
+    pub is_k510: bool,
+    pub device_name: String,
+    pub lamp_positions: Vec<(f64, f64)>,
     last_send: Instant,
     last_keepalive: Instant,
     last_sent_bytes: Option<Vec<[u8; 3]>>,
@@ -27,6 +34,9 @@ impl K510Hardware {
             lamp_count: LAMP_COUNT as u16,
             min_interval: Duration::from_millis(33),
             connected: false,
+            is_k510: true,
+            device_name: "Lenovo Legion K510 Mini Pro".into(),
+            lamp_positions: (0..LAMP_COUNT).map(|c| (key_u(c), key_v(c))).collect(),
             last_send: past,
             last_keepalive: past,
             last_sent_bytes: None,
@@ -48,17 +58,60 @@ impl K510Hardware {
         }
         cands.sort_by_key(|d| d.vendor_id() != LENOVO_VID);
         let target = cands[0];
+        let vid = target.vendor_id();
+        let pid = target.product_id();
+        let is_k510 = vid == LENOVO_VID && pid == K510_PID;
+        let dev_name = target
+            .product_string()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("USB LampArray Keyboard")
+            .to_string();
 
         match target.open_device(&api) {
             Ok(dev) => {
                 let mut buf = [0u8; 64];
                 buf[0] = REPORT_ATTRIBUTES;
+                let mut bbox_w = 310_000.0f64;
+                let mut bbox_h = 120_000.0f64;
                 if let Ok(len) = dev.get_feature_report(&mut buf) {
                     if len >= 23 {
-                        self.lamp_count = u16::from_le_bytes([buf[1], buf[2]]);
+                        self.lamp_count = u16::from_le_bytes([buf[1], buf[2]]).clamp(1, 512);
+                        let w = u32::from_le_bytes([buf[3], buf[4], buf[5], buf[6]]) as f64;
+                        let h = u32::from_le_bytes([buf[7], buf[8], buf[9], buf[10]]) as f64;
+                        if w > 1000.0 { bbox_w = w; }
+                        if h > 1000.0 { bbox_h = h; }
                         let interval_us = u32::from_le_bytes([buf[19], buf[20], buf[21], buf[22]]);
                         self.min_interval = Duration::from_micros((interval_us as u64).max(16_000));
                     }
+                }
+                self.is_k510 = is_k510;
+                self.device_name = dev_name;
+                if is_k510 && self.lamp_count as usize == LAMP_COUNT {
+                    self.lamp_positions = (0..LAMP_COUNT).map(|c| (key_u(c), key_v(c))).collect();
+                } else {
+                    // Dynamically probe (x, y) positions for any HID LampArray keyboard
+                    let mut pos = Vec::with_capacity(self.lamp_count as usize);
+                    for lid in 0..self.lamp_count {
+                        let id_b = lid.to_le_bytes();
+                        let _ = dev.send_feature_report(&[REPORT_REQUEST, id_b[0], id_b[1]]);
+                        let mut r = [0u8; 64];
+                        r[0] = REPORT_RESPONSE;
+                        if let Ok(rlen) = dev.get_feature_report(&mut r) {
+                            if rlen >= 15 {
+                                let x = u32::from_le_bytes([r[3], r[4], r[5], r[6]]) as f64;
+                                let y = u32::from_le_bytes([r[7], r[8], r[9], r[10]]) as f64;
+                                pos.push(((x / bbox_w).clamp(0.0, 1.0), (y / bbox_h).clamp(0.0, 1.0)));
+                                continue;
+                            }
+                        }
+                        let cols = 16usize;
+                        let rows = ((self.lamp_count as usize) + cols - 1) / cols;
+                        pos.push((
+                            (lid as usize % cols) as f64 / (cols - 1).max(1) as f64,
+                            (lid as usize / cols) as f64 / (rows - 1).max(1) as f64,
+                        ));
+                    }
+                    self.lamp_positions = pos;
                 }
                 self.device = Some(dev);
                 self.connected = true;
@@ -89,17 +142,43 @@ impl K510Hardware {
         }
 
         let b = brightness.clamp(0.0, 1.0);
-        let items: Vec<[u8; 3]> = frame
-            .cells
-            .iter()
-            .map(|c| {
-                [
-                    (c.r as f64 * b).round() as u8,
-                    (c.g as f64 * b).round() as u8,
-                    (c.b as f64 * b).round() as u8,
-                ]
-            })
-            .collect();
+        let total = self.lamp_count as usize;
+        let items: Vec<[u8; 3]> = if self.is_k510 && total == LAMP_COUNT {
+            frame
+                .cells
+                .iter()
+                .map(|c| {
+                    [
+                        (c.r as f64 * b).round() as u8,
+                        (c.g as f64 * b).round() as u8,
+                        (c.b as f64 * b).round() as u8,
+                    ]
+                })
+                .collect()
+        } else {
+            self.lamp_positions
+                .iter()
+                .map(|&(u, v)| {
+                    let mut best = 0usize;
+                    let mut best_d = f64::MAX;
+                    for c in 0..LAMP_COUNT {
+                        let du = key_u(c) - u;
+                        let dv = key_v(c) - v;
+                        let d = du * du + dv * dv;
+                        if d < best_d {
+                            best_d = d;
+                            best = c;
+                        }
+                    }
+                    let col = frame.cells[best];
+                    [
+                        (col.r as f64 * b).round() as u8,
+                        (col.g as f64 * b).round() as u8,
+                        (col.b as f64 * b).round() as u8,
+                    ]
+                })
+                .collect()
+        };
 
         if self.last_sent_bytes.as_ref() == Some(&items)
             && now.duration_since(self.last_keepalive) < Duration::from_secs(1)
@@ -112,10 +191,10 @@ impl K510Hardware {
         self.last_sent_bytes = Some(items.clone());
 
         let Some(dev) = &self.device else { return };
-        for chunk_start in (0..LAMP_COUNT).step_by(8) {
-            let chunk_end = (chunk_start + 8).min(LAMP_COUNT);
+        for chunk_start in (0..total).step_by(8) {
+            let chunk_end = (chunk_start + 8).min(total);
             let n = (chunk_end - chunk_start) as u8;
-            let last = chunk_end >= LAMP_COUNT;
+            let last = chunk_end >= total;
             let mut pkt = [0u8; 64];
             pkt[0] = REPORT_MULTI_UPDATE;
             pkt[1] = n;

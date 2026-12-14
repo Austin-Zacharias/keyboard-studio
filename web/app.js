@@ -705,7 +705,7 @@ function syncAudioSettingsUI(cfg) {
 function renderInfoStats() {
   const s = lastState;
   infoStats.innerHTML = `
-    <div><strong>Keyboard:</strong> Lenovo Legion K510 Mini Pro (84 lamps · <code>0x17EF:0x619A</code>)</div>
+    <div><strong>Keyboard:</strong> ${s.device_name || "Lenovo Legion K510 Mini Pro"} (${s.device_lamp_count || 84} lamps)</div>
     <div><strong>Connection:</strong> ${s.hardware_connected ? "USB HID LampArray Connected" : "Preview Only / Disconnected"}</div>
     <div><strong>Framerate:</strong> ${s.render_fps || 60} fps rendered · ${s.send_fps || 0} fps USB sent</div>
     <div><strong>Audio Source:</strong> ${s.audio_device || "WASAPI Loopback"}</div>
@@ -797,7 +797,8 @@ function applyState(state) {
   if (state.overlay_id) overlaySelect.value = state.overlay_id;
 
   if (state.hardware_connected && state.hardware_enabled) {
-    hwBadge.textContent = `K510 Active`;
+    const shortName = (state.device_name || "K510").includes("K510") ? "K510" : (state.device_name || "USB RGB").split(" ").slice(0, 2).join(" ");
+    hwBadge.textContent = `${shortName} Active`;
     hwBadge.classList.remove("offline");
     if (deviceAlert) deviceAlert.style.display = "none";
   } else if (state.hardware_connected) {
