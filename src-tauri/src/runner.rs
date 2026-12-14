@@ -48,6 +48,8 @@ pub struct EngineStateDto {
     pub hardware_connected: bool,
     pub device_name: String,
     pub device_lamp_count: u16,
+    pub is_k510: bool,
+    pub lamp_positions: Vec<[f64; 2]>,
     pub audio_device: String,
     pub render_fps: f64,
     pub send_fps: f64,
@@ -297,6 +299,12 @@ impl EngineState {
             hardware_connected: self.hardware.connected,
             device_name: self.hardware.device_name.clone(),
             device_lamp_count: self.hardware.lamp_count,
+            is_k510: self.hardware.is_k510,
+            lamp_positions: if self.hardware.is_k510 {
+                Vec::new()
+            } else {
+                self.hardware.lamp_positions.iter().map(|&(u, v)| [u, v]).collect()
+            },
             audio_device: self.audio.device_name.clone(),
             render_fps: self.render_fps,
             send_fps: self.send_fps,
