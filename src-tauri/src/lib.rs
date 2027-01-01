@@ -1,8 +1,9 @@
+pub mod acer_wmi;
 mod audio;
 mod effects;
-mod frame;
+pub mod frame;
 mod geometry;
-mod hardware;
+pub mod hardware;
 mod input_hook;
 mod math_util;
 mod runner;

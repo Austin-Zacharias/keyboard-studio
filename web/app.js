@@ -135,6 +135,89 @@ const SORTED_IDS = K510_KEYS.map(k => k.id).sort((a, b) => a - b);
 const ID_TO_ARRAY_IDX = {};
 SORTED_IDS.forEach((id, idx) => { ID_TO_ARRAY_IDX[id] = idx; });
 
+let dynamicLampLayout = null;
+let wasZoneDevice = false;
+const UNSUITABLE_4ZONE_IDS = new Set([
+  "custom", "animation",
+  "ret-loading", "hnd-gaming", "hnd-typing-guide",
+  "ret-life", "ret-blocks", "ret-ball", "ret-paddle", "ret-snake-hunt", "ret-sort", "snake",
+  "k510-pacman", "k510-angled-bounce",
+  "matrix-rain", "snow", "nat-leaves", "nat-bubbles",
+  "spc-warp", "spc-shooting-stars",
+  "mus-row-eq", "mus-spectrogram", "mus-circ-spec", "mus-fire",
+  "sci-glitch",
+]);
+
+function isZoneDevice() {
+  return !!(lastState && lastState.hardware_connected && (lastState.device_lamp_count || 84) <= 8);
+}
+
+function getVisibleCatalog() {
+  if (!isZoneDevice()) return catalog;
+  return catalog.filter(e => e.category !== "Celebrations" && !UNSUITABLE_4ZONE_IDS.has(e.id));
+}
+
+function updateCatalogSubtitle() {
+  const sub = document.getElementById("gallerySubtitle");
+  if (!sub) return;
+  const vis = getVisibleCatalog();
+  sub.textContent = isZoneDevice()
+    ? `${vis.length} effects tuned for your ${lastState.device_lamp_count}-zone keyboard (per-key effects hidden).`
+    : `${vis.length} effects running live on K510 miniatures. Click any card to apply to your keyboard.`;
+}
+
+function buildDynamicLampLayout(positions) {
+  const sig = `${positions.length}:${positions[0][0].toFixed(3)},${positions[0][1].toFixed(3)}:${positions[positions.length - 1][0].toFixed(3)},${positions[positions.length - 1][1].toFixed(3)}`;
+  if (dynamicLampLayout && dynamicLampLayout.sig === sig) return dynamicLampLayout;
+
+  const lamps = positions.map(([u, v]) => {
+    let bestIdx = 0;
+    let bestD = Infinity;
+    for (const k of K510_KEYS) {
+      const ku = (k.u0 + k.w * 0.5) / 16.0;
+      const kv = (k.row + 0.5) / 6.0;
+      const d = (ku - u) * (ku - u) + (kv - v) * (kv - v);
+      if (d < bestD) {
+        bestD = d;
+        bestIdx = ID_TO_ARRAY_IDX[k.id] ?? 0;
+      }
+    }
+    return { u, v, cellIdx: bestIdx };
+  });
+
+  // Estimate tile size from nearest-neighbor spacing along X and Y
+  let minDx = 1, minDy = 1;
+  for (let i = 0; i < lamps.length; i++) {
+    for (let j = i + 1; j < lamps.length; j++) {
+      const dx = Math.abs(lamps[i].u - lamps[j].u);
+      const dy = Math.abs(lamps[i].v - lamps[j].v);
+      if (dy < 0.04 && dx > 0.02 && dx < minDx) minDx = dx;
+      if (dx < 0.04 && dy > 0.04 && dy < minDy) minDy = dy;
+    }
+  }
+  const isZoneLayout = lamps.length <= 8;
+  const tileW = isZoneLayout
+    ? Math.min(0.24, Math.max(0.08, minDx < 0.9 ? minDx * 0.92 : 0.22))
+    : Math.min(0.085, Math.max(0.032, minDx < 0.9 ? minDx * 0.94 : 1.0 / Math.max(6, Math.ceil(Math.sqrt(lamps.length * 2.5)))));
+  const tileH = isZoneLayout
+    ? Math.min(0.76, Math.max(0.16, minDy < 0.9 ? minDy * 0.9 : 0.76))
+    : Math.min(0.18, Math.max(0.075, minDy < 0.9 ? minDy * 0.9 : 1.0 / 6.0));
+  dynamicLampLayout = { sig, lamps, tileW, tileH, isZoneLayout };
+  return dynamicLampLayout;
+}
+
+function getDynamicLampRect(lamp, dyn, canvasW, canvasH, padX, padY, gap) {
+  const innerW = canvasW - padX * 2;
+  const innerH = canvasH - padY * 2;
+  const w = Math.max(10, dyn.tileW * innerW - gap);
+  const h = Math.max(10, dyn.tileH * innerH - gap);
+  const cx = padX + lamp.u * innerW;
+  const cy = padY + lamp.v * innerH;
+  const x = Math.max(padX, Math.min(canvasW - padX - w, cx - w * 0.5));
+  const y = Math.max(padY, Math.min(canvasH - padY - h, cy - h * 0.5));
+  return { x, y, w, h, cx: x + w * 0.5, cy: y + h * 0.5 };
+}
+
 // ── DOM Elements ────────────────────────────────────────────────────────────
 const keyboardCanvas = document.getElementById("keyboardCanvas");
 const kbCtx = keyboardCanvas.getContext("2d");
@@ -705,7 +788,7 @@ function syncAudioSettingsUI(cfg) {
 function renderInfoStats() {
   const s = lastState;
   infoStats.innerHTML = `
-    <div><strong>Keyboard:</strong> Lenovo Legion K510 Mini Pro (84 lamps · <code>0x17EF:0x619A</code>)</div>
+    <div><strong>Keyboard:</strong> ${s.device_name || "Lenovo Legion K510 Mini Pro"} (${s.device_lamp_count || 84} lamps)</div>
     <div><strong>Connection:</strong> ${s.hardware_connected ? "USB HID LampArray Connected" : "Preview Only / Disconnected"}</div>
     <div><strong>Framerate:</strong> ${s.render_fps || 60} fps rendered · ${s.send_fps || 0} fps USB sent</div>
     <div><strong>Audio Source:</strong> ${s.audio_device || "WASAPI Loopback"}</div>
@@ -720,8 +803,7 @@ async function fetchCatalog() {
     catalog = data.catalog || [];
     categories = data.categories || [];
     overlays = data.overlays || [];
-    document.getElementById("gallerySubtitle").textContent =
-      `${catalog.length} effects running live on K510 miniatures. Click any card to apply to your keyboard.`;
+    updateCatalogSubtitle();
     renderOverlaySelect();
     renderModeQuickSelect();
     renderGalleryChips(categories);
@@ -743,6 +825,23 @@ async function fetchState() {
 
 function applyState(state) {
   lastState = state;
+  const nowZone = isZoneDevice();
+  if (nowZone !== wasZoneDevice) {
+    wasZoneDevice = nowZone;
+    if (catalog.length > 0) {
+      const visIds = new Set(getVisibleCatalog().map(e => e.id));
+      if (activeFilter !== "All" && activeFilter !== "Favourites" && !getVisibleCatalog().some(e => e.category === activeFilter || (activeFilter === "Music" && e.uses_audio))) {
+        activeFilter = "All";
+      }
+      updateCatalogSubtitle();
+      renderModeQuickSelect();
+      renderGalleryChips(categories);
+      renderGalleryGrid();
+      if (nowZone && state.active_id && !visIds.has(state.active_id) && visIds.size > 0) {
+        // Keep current effect if user explicitly chose it; only UI lists are filtered
+      }
+    }
+  }
   if (Array.isArray(state.favourites)) {
     const changed = JSON.stringify(favourites) !== JSON.stringify(state.favourites);
     favourites = state.favourites;
@@ -796,8 +895,33 @@ function applyState(state) {
   if (state.audio_settings) syncAudioSettingsUI(state.audio_settings);
   if (state.overlay_id) overlaySelect.value = state.overlay_id;
 
+  if (state.is_k510 === false && Array.isArray(state.lamp_positions) && state.lamp_positions.length > 0) {
+    buildDynamicLampLayout(state.lamp_positions);
+  } else {
+    dynamicLampLayout = null;
+  }
+
+  const brandSubtitle = document.getElementById("brandSubtitle");
+  if (brandSubtitle) {
+    if (state.hardware_connected) {
+      const count = state.device_lamp_count || 0;
+      if (count > 0 && count <= 8) {
+        brandSubtitle.textContent = `${count}-Zone Lighting`;
+      } else if (count > 8) {
+        brandSubtitle.textContent = `${count}-Key Per-Key Lighting`;
+      } else {
+        brandSubtitle.textContent = "Universal RGB Lighting";
+      }
+    } else if ((state.device_name || "").includes("Run as Admin")) {
+      brandSubtitle.textContent = "4-Zone Lighting · Run as Admin";
+    } else {
+      brandSubtitle.textContent = "Universal RGB Lighting Engine";
+    }
+  }
+
   if (state.hardware_connected && state.hardware_enabled) {
-    hwBadge.textContent = `K510 Active`;
+    const shortName = (state.device_name || "K510").includes("K510") ? "K510" : (state.device_name || "USB RGB").split(" ").slice(0, 2).join(" ");
+    hwBadge.textContent = `${shortName} Active`;
     hwBadge.classList.remove("offline");
     if (deviceAlert) deviceAlert.style.display = "none";
   } else if (state.hardware_connected) {
@@ -805,7 +929,9 @@ function applyState(state) {
     hwBadge.classList.add("offline");
     if (deviceAlert) deviceAlert.style.display = "none";
   } else {
-    hwBadge.textContent = "No USB Keyboard";
+    hwBadge.textContent = (state.device_name || "").includes("Run as Admin")
+      ? "Run as Admin (Acer)"
+      : "No USB Keyboard";
     hwBadge.classList.add("offline");
     if (deviceAlert) deviceAlert.style.display = "block";
   }
@@ -1096,18 +1222,20 @@ function setupControls() {
 
   if (prevEffectBtn) {
     prevEffectBtn.addEventListener("click", () => {
-      const idx = catalog.findIndex(e => e.id === activeEffectId);
-      if (catalog.length > 0) {
-        const prev = catalog[(idx - 1 + catalog.length) % catalog.length];
+      const vis = getVisibleCatalog();
+      const idx = vis.findIndex(e => e.id === activeEffectId);
+      if (vis.length > 0) {
+        const prev = vis[(idx - 1 + vis.length) % vis.length];
         selectEffect(prev.id);
       }
     });
   }
   if (nextEffectBtn) {
     nextEffectBtn.addEventListener("click", () => {
-      const idx = catalog.findIndex(e => e.id === activeEffectId);
-      if (catalog.length > 0) {
-        const next = catalog[(idx + 1) % catalog.length];
+      const vis = getVisibleCatalog();
+      const idx = vis.findIndex(e => e.id === activeEffectId);
+      if (vis.length > 0) {
+        const next = vis[(idx + 1) % vis.length];
         selectEffect(next.id);
       }
     });
@@ -1173,7 +1301,7 @@ function renderModeQuickSelect() {
   if (!modeQuickSelect) return;
   modeQuickSelect.innerHTML = "";
   const byCat = {};
-  catalog.forEach(e => {
+  getVisibleCatalog().forEach(e => {
     byCat[e.category] = byCat[e.category] || [];
     byCat[e.category].push(e);
   });
@@ -1205,6 +1333,9 @@ function selectEffect(id) {
 // ── Gallery View & Live Previews ────────────────────────────────────────────
 function renderGalleryChips(cats) {
   galleryChips.innerHTML = "";
+  const vis = getVisibleCatalog();
+  const visIds = new Set(vis.map(e => e.id));
+  const favCount = favourites.filter(id => visIds.has(id)).length;
   const makeChip = (key, label) => {
     const chip = document.createElement("button");
     chip.className = `chip-btn ${activeFilter === key ? "active" : ""}`;
@@ -1218,13 +1349,13 @@ function renderGalleryChips(cats) {
     galleryChips.appendChild(chip);
   };
 
-  makeChip("All", `All (${catalog.length})`);
-  makeChip("Favourites", `★ Favourites (${favourites.length})`);
+  makeChip("All", `All (${vis.length})`);
+  makeChip("Favourites", `★ Favourites (${favCount})`);
   cats.forEach(c => {
     const cnt = c.name === "Music"
-      ? catalog.filter(e => e.category === "Music" || e.uses_audio).length
-      : c.count;
-    makeChip(c.name, `${c.name} (${cnt})`);
+      ? vis.filter(e => e.category === "Music" || e.uses_audio).length
+      : vis.filter(e => e.category === c.name).length;
+    if (cnt > 0) makeChip(c.name, `${c.name} (${cnt})`);
   });
 }
 
@@ -1233,10 +1364,10 @@ function renderGalleryGrid() {
   galleryCardList = [];
   const query = gallerySearch.value.trim().toLowerCase();
 
-  let list = catalog;
-  if (activeFilter === "Favourites") list = catalog.filter(e => favourites.includes(e.id));
-  else if (activeFilter === "Music") list = catalog.filter(e => e.category === "Music" || e.uses_audio);
-  else if (activeFilter !== "All") list = catalog.filter(e => e.category === activeFilter);
+  let list = getVisibleCatalog();
+  if (activeFilter === "Favourites") list = list.filter(e => favourites.includes(e.id));
+  else if (activeFilter === "Music") list = list.filter(e => e.category === "Music" || e.uses_audio);
+  else if (activeFilter !== "All") list = list.filter(e => e.category === activeFilter);
   if (query) list = list.filter(e => e.name.toLowerCase().includes(query) || e.category.toLowerCase().includes(query));
 
   if (galleryEmptyState) {
@@ -1647,7 +1778,7 @@ async function initSSE() {
 
 // ── Cached 2-Pass IRL Double-Shot Hardware Keycap Renderer ──────────────────
 const _deckLayersCache = new WeakMap();
-function getDeckLayers(w, h, padX, padY, gap) {
+function getDeckLayers(w, h, padX, padY, gap, dynLayout) {
   const bg = document.createElement("canvas");
   bg.width = w;
   bg.height = h;
@@ -1679,8 +1810,11 @@ function getDeckLayers(w, h, padX, padY, gap) {
   caps.width = w;
   caps.height = h;
   const cctx = caps.getContext("2d");
-  K510_KEYS.forEach((k) => {
-    const rct = getKeyRect(k, w, h, padX, padY, gap);
+  const keyRects = dynLayout
+    ? dynLayout.lamps.map(l => getDynamicLampRect(l, dynLayout, w, h, padX, padY, gap))
+    : K510_KEYS.map(k => getKeyRect(k, w, h, padX, padY, gap));
+
+  keyRects.forEach((rct) => {
     cctx.fillStyle = "#0d1017";
     cctx.beginPath();
     cctx.roundRect(rct.x, rct.y, rct.w, rct.h, 6);
@@ -1702,7 +1836,7 @@ function getDeckLayers(w, h, padX, padY, gap) {
     cctx.stroke();
   });
 
-  return { bg, caps };
+  return { bg, caps, sig: dynLayout ? dynLayout.sig : "k510" };
 }
 
 function drawKeyboardOnCanvas(canvas, ctx, colorsArray) {
@@ -1711,19 +1845,31 @@ function drawKeyboardOnCanvas(canvas, ctx, colorsArray) {
   const padX = 36;
   const padY = 30;
   const gap = 5;
+  const dynLayout = (canvas === keyboardCanvas) ? dynamicLampLayout : null;
+  const layoutSig = dynLayout ? dynLayout.sig : "k510";
 
   let layers = _deckLayersCache.get(canvas);
-  if (!layers || layers.bg.width !== w || layers.bg.height !== h) {
-    layers = getDeckLayers(w, h, padX, padY, gap);
+  if (!layers || layers.bg.width !== w || layers.bg.height !== h || layers.sig !== layoutSig) {
+    layers = getDeckLayers(w, h, padX, padY, gap, dynLayout);
     _deckLayersCache.set(canvas, layers);
   }
   ctx.clearRect(0, 0, w, h);
   ctx.drawImage(layers.bg, 0, 0);
 
+  const items = dynLayout
+    ? dynLayout.lamps.map((l, idx) => ({
+        rct: getDynamicLampRect(l, dynLayout, w, h, padX, padY, gap),
+        idx: l.cellIdx,
+        label: dynLayout.isZoneLayout ? `Zone ${idx + 1}` : ""
+      }))
+    : K510_KEYS.map(k => ({
+        rct: getKeyRect(k, w, h, padX, padY, gap),
+        idx: ID_TO_ARRAY_IDX[k.id],
+        label: k.label
+      }));
+
   // Pass 1: Diffused Under-Glow Switch Halo on Deck Plate (underneath keycaps)
-  K510_KEYS.forEach((k) => {
-    const rct = getKeyRect(k, w, h, padX, padY, gap);
-    const idx = ID_TO_ARRAY_IDX[k.id];
+  items.forEach(({ rct, idx }) => {
     const [r, g, b] = (colorsArray && idx !== undefined && colorsArray[idx]) ? colorsArray[idx] : [14, 18, 24];
     if (r > 8 || g > 8 || b > 8) {
       const radius = Math.max(rct.w, rct.h) * 0.72;
@@ -1739,9 +1885,7 @@ function drawKeyboardOnCanvas(canvas, ctx, colorsArray) {
   // Pass 2: Cached Double-Shot Keycap Faces on top of glow + colored rim + legend
   ctx.drawImage(layers.caps, 0, 0);
 
-  K510_KEYS.forEach((k) => {
-    const rct = getKeyRect(k, w, h, padX, padY, gap);
-    const idx = ID_TO_ARRAY_IDX[k.id];
+  items.forEach(({ rct, idx, label }) => {
     const [r, g, b] = (colorsArray && idx !== undefined && colorsArray[idx]) ? colorsArray[idx] : [18, 22, 30];
 
     ctx.strokeStyle = `rgba(${Math.min(255, r + 35)}, ${Math.min(255, g + 35)}, ${Math.min(255, b + 35)}, 0.55)`;
@@ -1750,16 +1894,16 @@ function drawKeyboardOnCanvas(canvas, ctx, colorsArray) {
     ctx.roundRect(rct.x, rct.y, rct.w, rct.h, 6);
     ctx.stroke();
 
-    if (k.label) {
+    if (label) {
       const lum = Math.max(r, g, b);
       const textR = lum > 15 ? Math.min(255, r + 60) : 148;
       const textG = lum > 15 ? Math.min(255, g + 60) : 158;
       const textB = lum > 15 ? Math.min(255, b + 60) : 176;
       ctx.fillStyle = `rgb(${textR}, ${textG}, ${textB})`;
-      ctx.font = k.label.length > 3 ? "600 11px Segoe UI Variable Display, sans-serif" : "600 12.5px Segoe UI Variable Display, sans-serif";
+      ctx.font = label.length > 3 ? "600 11px Segoe UI Variable Display, sans-serif" : "600 12.5px Segoe UI Variable Display, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(k.label, rct.cx, rct.cy - 1.5);
+      ctx.fillText(label, rct.cx, rct.cy - 1.5);
     }
   });
 }
