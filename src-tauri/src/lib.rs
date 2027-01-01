@@ -633,7 +633,7 @@ pub fn run() {
             let engine_tray = Arc::clone(&engine);
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
-                .tooltip("Keyboard Studio — K510 Mini Pro");
+                .tooltip("Keyboard Studio");
             if let Some(icon) = app.default_window_icon() {
                 tray_builder = tray_builder.icon(icon.clone());
             }
