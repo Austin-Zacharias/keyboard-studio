@@ -136,6 +136,36 @@ const ID_TO_ARRAY_IDX = {};
 SORTED_IDS.forEach((id, idx) => { ID_TO_ARRAY_IDX[id] = idx; });
 
 let dynamicLampLayout = null;
+let wasZoneDevice = false;
+const UNSUITABLE_4ZONE_IDS = new Set([
+  "custom", "animation",
+  "ret-loading", "hnd-gaming", "hnd-typing-guide",
+  "ret-life", "ret-blocks", "ret-ball", "ret-paddle", "ret-snake-hunt", "ret-sort", "snake",
+  "k510-pacman", "k510-angled-bounce",
+  "matrix-rain", "snow", "nat-leaves", "nat-bubbles",
+  "spc-warp", "spc-shooting-stars",
+  "mus-row-eq", "mus-spectrogram", "mus-circ-spec", "mus-fire",
+  "sci-glitch",
+]);
+
+function isZoneDevice() {
+  return !!(lastState && lastState.hardware_connected && (lastState.device_lamp_count || 84) <= 8);
+}
+
+function getVisibleCatalog() {
+  if (!isZoneDevice()) return catalog;
+  return catalog.filter(e => e.category !== "Celebrations" && !UNSUITABLE_4ZONE_IDS.has(e.id));
+}
+
+function updateCatalogSubtitle() {
+  const sub = document.getElementById("gallerySubtitle");
+  if (!sub) return;
+  const vis = getVisibleCatalog();
+  sub.textContent = isZoneDevice()
+    ? `${vis.length} effects tuned for your ${lastState.device_lamp_count}-zone keyboard (per-key effects hidden).`
+    : `${vis.length} effects running live on K510 miniatures. Click any card to apply to your keyboard.`;
+}
+
 function buildDynamicLampLayout(positions) {
   const sig = `${positions.length}:${positions[0][0].toFixed(3)},${positions[0][1].toFixed(3)}:${positions[positions.length - 1][0].toFixed(3)},${positions[positions.length - 1][1].toFixed(3)}`;
   if (dynamicLampLayout && dynamicLampLayout.sig === sig) return dynamicLampLayout;
@@ -165,9 +195,14 @@ function buildDynamicLampLayout(positions) {
       if (dx < 0.04 && dy > 0.04 && dy < minDy) minDy = dy;
     }
   }
-  const tileW = Math.min(0.085, Math.max(0.032, minDx < 0.9 ? minDx * 0.94 : 1.0 / Math.max(6, Math.ceil(Math.sqrt(lamps.length * 2.5)))));
-  const tileH = Math.min(0.18, Math.max(0.075, minDy < 0.9 ? minDy * 0.9 : 1.0 / 6.0));
-  dynamicLampLayout = { sig, lamps, tileW, tileH };
+  const isZoneLayout = lamps.length <= 8;
+  const tileW = isZoneLayout
+    ? Math.min(0.24, Math.max(0.08, minDx < 0.9 ? minDx * 0.92 : 0.22))
+    : Math.min(0.085, Math.max(0.032, minDx < 0.9 ? minDx * 0.94 : 1.0 / Math.max(6, Math.ceil(Math.sqrt(lamps.length * 2.5)))));
+  const tileH = isZoneLayout
+    ? Math.min(0.76, Math.max(0.16, minDy < 0.9 ? minDy * 0.9 : 0.76))
+    : Math.min(0.18, Math.max(0.075, minDy < 0.9 ? minDy * 0.9 : 1.0 / 6.0));
+  dynamicLampLayout = { sig, lamps, tileW, tileH, isZoneLayout };
   return dynamicLampLayout;
 }
 
@@ -768,8 +803,7 @@ async function fetchCatalog() {
     catalog = data.catalog || [];
     categories = data.categories || [];
     overlays = data.overlays || [];
-    document.getElementById("gallerySubtitle").textContent =
-      `${catalog.length} effects running live on K510 miniatures. Click any card to apply to your keyboard.`;
+    updateCatalogSubtitle();
     renderOverlaySelect();
     renderModeQuickSelect();
     renderGalleryChips(categories);
@@ -791,6 +825,23 @@ async function fetchState() {
 
 function applyState(state) {
   lastState = state;
+  const nowZone = isZoneDevice();
+  if (nowZone !== wasZoneDevice) {
+    wasZoneDevice = nowZone;
+    if (catalog.length > 0) {
+      const visIds = new Set(getVisibleCatalog().map(e => e.id));
+      if (activeFilter !== "All" && activeFilter !== "Favourites" && !getVisibleCatalog().some(e => e.category === activeFilter || (activeFilter === "Music" && e.uses_audio))) {
+        activeFilter = "All";
+      }
+      updateCatalogSubtitle();
+      renderModeQuickSelect();
+      renderGalleryChips(categories);
+      renderGalleryGrid();
+      if (nowZone && state.active_id && !visIds.has(state.active_id) && visIds.size > 0) {
+        // Keep current effect if user explicitly chose it; only UI lists are filtered
+      }
+    }
+  }
   if (Array.isArray(state.favourites)) {
     const changed = JSON.stringify(favourites) !== JSON.stringify(state.favourites);
     favourites = state.favourites;
@@ -850,6 +901,24 @@ function applyState(state) {
     dynamicLampLayout = null;
   }
 
+  const brandSubtitle = document.getElementById("brandSubtitle");
+  if (brandSubtitle) {
+    if (state.hardware_connected) {
+      const count = state.device_lamp_count || 0;
+      if (count > 0 && count <= 8) {
+        brandSubtitle.textContent = `${count}-Zone Lighting`;
+      } else if (count > 8) {
+        brandSubtitle.textContent = `${count}-Key Per-Key Lighting`;
+      } else {
+        brandSubtitle.textContent = "Universal RGB Lighting";
+      }
+    } else if ((state.device_name || "").includes("Run as Admin")) {
+      brandSubtitle.textContent = "4-Zone Lighting · Run as Admin";
+    } else {
+      brandSubtitle.textContent = "Universal RGB Lighting Engine";
+    }
+  }
+
   if (state.hardware_connected && state.hardware_enabled) {
     const shortName = (state.device_name || "K510").includes("K510") ? "K510" : (state.device_name || "USB RGB").split(" ").slice(0, 2).join(" ");
     hwBadge.textContent = `${shortName} Active`;
@@ -860,7 +929,9 @@ function applyState(state) {
     hwBadge.classList.add("offline");
     if (deviceAlert) deviceAlert.style.display = "none";
   } else {
-    hwBadge.textContent = "No USB Keyboard";
+    hwBadge.textContent = (state.device_name || "").includes("Run as Admin")
+      ? "Run as Admin (Acer)"
+      : "No USB Keyboard";
     hwBadge.classList.add("offline");
     if (deviceAlert) deviceAlert.style.display = "block";
   }
@@ -1151,18 +1222,20 @@ function setupControls() {
 
   if (prevEffectBtn) {
     prevEffectBtn.addEventListener("click", () => {
-      const idx = catalog.findIndex(e => e.id === activeEffectId);
-      if (catalog.length > 0) {
-        const prev = catalog[(idx - 1 + catalog.length) % catalog.length];
+      const vis = getVisibleCatalog();
+      const idx = vis.findIndex(e => e.id === activeEffectId);
+      if (vis.length > 0) {
+        const prev = vis[(idx - 1 + vis.length) % vis.length];
         selectEffect(prev.id);
       }
     });
   }
   if (nextEffectBtn) {
     nextEffectBtn.addEventListener("click", () => {
-      const idx = catalog.findIndex(e => e.id === activeEffectId);
-      if (catalog.length > 0) {
-        const next = catalog[(idx + 1) % catalog.length];
+      const vis = getVisibleCatalog();
+      const idx = vis.findIndex(e => e.id === activeEffectId);
+      if (vis.length > 0) {
+        const next = vis[(idx + 1) % vis.length];
         selectEffect(next.id);
       }
     });
@@ -1228,7 +1301,7 @@ function renderModeQuickSelect() {
   if (!modeQuickSelect) return;
   modeQuickSelect.innerHTML = "";
   const byCat = {};
-  catalog.forEach(e => {
+  getVisibleCatalog().forEach(e => {
     byCat[e.category] = byCat[e.category] || [];
     byCat[e.category].push(e);
   });
@@ -1260,6 +1333,9 @@ function selectEffect(id) {
 // ── Gallery View & Live Previews ────────────────────────────────────────────
 function renderGalleryChips(cats) {
   galleryChips.innerHTML = "";
+  const vis = getVisibleCatalog();
+  const visIds = new Set(vis.map(e => e.id));
+  const favCount = favourites.filter(id => visIds.has(id)).length;
   const makeChip = (key, label) => {
     const chip = document.createElement("button");
     chip.className = `chip-btn ${activeFilter === key ? "active" : ""}`;
@@ -1273,13 +1349,13 @@ function renderGalleryChips(cats) {
     galleryChips.appendChild(chip);
   };
 
-  makeChip("All", `All (${catalog.length})`);
-  makeChip("Favourites", `★ Favourites (${favourites.length})`);
+  makeChip("All", `All (${vis.length})`);
+  makeChip("Favourites", `★ Favourites (${favCount})`);
   cats.forEach(c => {
     const cnt = c.name === "Music"
-      ? catalog.filter(e => e.category === "Music" || e.uses_audio).length
-      : c.count;
-    makeChip(c.name, `${c.name} (${cnt})`);
+      ? vis.filter(e => e.category === "Music" || e.uses_audio).length
+      : vis.filter(e => e.category === c.name).length;
+    if (cnt > 0) makeChip(c.name, `${c.name} (${cnt})`);
   });
 }
 
@@ -1288,10 +1364,10 @@ function renderGalleryGrid() {
   galleryCardList = [];
   const query = gallerySearch.value.trim().toLowerCase();
 
-  let list = catalog;
-  if (activeFilter === "Favourites") list = catalog.filter(e => favourites.includes(e.id));
-  else if (activeFilter === "Music") list = catalog.filter(e => e.category === "Music" || e.uses_audio);
-  else if (activeFilter !== "All") list = catalog.filter(e => e.category === activeFilter);
+  let list = getVisibleCatalog();
+  if (activeFilter === "Favourites") list = list.filter(e => favourites.includes(e.id));
+  else if (activeFilter === "Music") list = list.filter(e => e.category === "Music" || e.uses_audio);
+  else if (activeFilter !== "All") list = list.filter(e => e.category === activeFilter);
   if (query) list = list.filter(e => e.name.toLowerCase().includes(query) || e.category.toLowerCase().includes(query));
 
   if (galleryEmptyState) {
@@ -1781,10 +1857,10 @@ function drawKeyboardOnCanvas(canvas, ctx, colorsArray) {
   ctx.drawImage(layers.bg, 0, 0);
 
   const items = dynLayout
-    ? dynLayout.lamps.map(l => ({
+    ? dynLayout.lamps.map((l, idx) => ({
         rct: getDynamicLampRect(l, dynLayout, w, h, padX, padY, gap),
         idx: l.cellIdx,
-        label: ""
+        label: dynLayout.isZoneLayout ? `Zone ${idx + 1}` : ""
       }))
     : K510_KEYS.map(k => ({
         rct: getKeyRect(k, w, h, padX, padY, gap),

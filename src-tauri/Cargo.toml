@@ -6,6 +6,7 @@ authors = ["Austin Zacharias"]
 license = "MIT"
 repository = "https://github.com/Austin-Zacharias/keyboard-studio"
 edition = "2021"
+default-run = "keyboard-studio"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -18,6 +19,13 @@ hidapi = "2"
 cpal = "0.15"
 rustfft = "6"
 rand = "0.8"
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_System_Wmi",
+] }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_UI_WindowsAndMessaging",

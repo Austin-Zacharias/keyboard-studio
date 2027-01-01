@@ -60,7 +60,7 @@ The compiled binary and `WebView2Loader.dll` will be in `src-tauri/target/releas
 ## Acknowledgments
 
 - Built as the continuation of [`Austin-Zacharias/legion-k510-audio-visualizer`](https://github.com/Austin-Zacharias/legion-k510-audio-visualizer).
-- Audio visualizer tuning, effect concepts, and UI layout inspired by **RaptorSense** and **Windows Dynamic Lighting**.
+- Audio visualizer tuning, effect concepts, UI layout, and Acer Predator/Nitro lighting protocol references (`AcerGamingFunction` WMI 4-zone, Chicony `Ph16Keyboard`, ENE `KB5130`) inspired by and adapted from [**RaptorSense**](https://github.com/aaronparayil/RaptorSense) by Aaron Parayil, alongside **Windows Dynamic Lighting**.
 
 ---
 

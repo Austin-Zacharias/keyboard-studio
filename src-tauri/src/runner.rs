@@ -323,11 +323,15 @@ pub fn start_engine_loop(state: Arc<Mutex<EngineState>>, app: AppHandle) {
     start_global_hook();
     {
         let mut st = state.lock().unwrap();
-        st.hardware.open();
         st.audio.start();
     }
 
     thread::spawn(move || {
+        {
+            let mut st = state.lock().unwrap();
+            st.hardware.open();
+            st.state_version += 1;
+        }
         let start = Instant::now();
         let mut last = Instant::now();
         let mut scaled_time = 0.0f64;
